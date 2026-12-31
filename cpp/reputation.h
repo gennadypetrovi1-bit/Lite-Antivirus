@@ -20,6 +20,7 @@ inline W nameRule(const W&name,const W&lower,bool net){
  return {};
 }
 inline W reason(const W&p,bool launch=false,HANDLE file=nullptr){
+ if(p.size()<5||_wcsicmp(p.c_str()+p.size()-4,L".exe"))return {};
  W name=fs::path(p).filename().wstring();for(auto&c:name)c=towlower(c);
  if(name.size()<5||name.substr(name.size()-4)!=L".exe")return {};
  W ext=fs::path(name).stem().extension().wstring();

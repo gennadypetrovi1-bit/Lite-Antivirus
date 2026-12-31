@@ -109,10 +109,10 @@ inline W execute(File& src,bool isArchive){
  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
  auto& basic=limits.BasicLimitInformation;
  basic.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS|JOB_OBJECT_LIMIT_JOB_MEMORY|JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
- basic.ActiveProcessLimit=1;limits.JobMemoryLimit=256*MiB;
+ basic.ActiveProcessLimit=1;limits.JobMemoryLimit=64*MiB;
  require(SetInformationJobObject(job.h,JobObjectExtendedLimitInformation,&limits,sizeof limits),L"Нет ограничения памяти");
  JOBOBJECT_CPU_RATE_CONTROL_INFORMATION cap{};
- cap.ControlFlags=JOB_OBJECT_CPU_RATE_CONTROL_ENABLE|JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;cap.CpuRate=2000;
+ cap.ControlFlags=JOB_OBJECT_CPU_RATE_CONTROL_ENABLE|JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;cap.CpuRate=500;
  require(SetInformationJobObject(job.h,JobObjectCpuRateControlInformation,&cap,sizeof cap),L"Windows не разрешила ограничить CPU");
  SECURITY_CAPABILITIES caps{};caps.AppContainerSid=profile.sid;
  Attributes list;

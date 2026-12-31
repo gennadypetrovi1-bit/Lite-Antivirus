@@ -18,6 +18,8 @@ using namespace Gdiplus;
 constexpr DWORD ink=0xFF172F38,muted=0xFF576F76,accent=0xFF007864,light=0xFFE2F6F0,white=0xFFFFFFFF,side=0xFF122F37,red=0xFFAF432E,grey=0xFFF1F5F6;
 struct Button{int id;RectF r;};
 inline std::vector<Button> buttons;
+inline Match displayed;
+inline bool reviewing=false;
 inline int page=0,hover=-1,focus=-1,selection=0;
 inline bool full=false;
 inline bool autoStart=false;
@@ -107,25 +109,32 @@ struct Painter{
  text(L"Windows",62,winY,115,43,15,white,page==8);region(39,12,winY,184,43);
  auto& sys=sysguard::current;
  if(sys.taskRisk||sys.uacRisk||sysguard::changed||(!sysguard::mute&&sys.defRisk))text(L"!",169,winY,20,43,18,0xFFFFB579,true);
- text(page==7?L"Угрозы":page==8?L"Защита Windows":names[page],x,y,w-110,42,27,ink,true);
+ text(page==7?L"Разбор файлов":page==8?L"Защита Windows":names[page],x,y,w-110,42,27,ink,true);
  if(page==8)button(40,L"Проверить снова",x+w-277,y,164,false);
  glyph(full?L"\uE73F":L"\uE740",x+w-36,y+4,18,muted);region(9,x+w-44,y,44,40);
  text(L"F11",x+w-87,y,43,40,13,muted,false,2);
  y+=64;
  W last,status;std::deque<Match> found;std::deque<W> lines;
- {Lock l(guard);last=lastResult;status=taskStatus;found=matches;lines=events;}
- int n=watchers.load();bool warn=!found.empty()||n<4;
- W state=!found.empty()?L"Проверьте угрозы":!n?L"Наблюдение выключено":n<4?L"Часть папок недоступна":L"Наблюдение включено";
- W info=L"Папок под наблюдением: "+number(n)+L" из 4";
+ int confirmed,total;
+ {Lock l(guard);
+ if(page==0||page==2)last=lastResult;
+ status=taskStatus;
+ confirmed=int(matches.size());total=confirmed+int(reviews.size());
+ if(page==7){found=matches;found.insert(found.end(),reviews.begin(),reviews.end());}
+ if(page==5)lines=events;
+ }
+ int n=watchers.load();bool warn=confirmed>0||n<7;
+ W state=confirmed>0?L"Проверьте угрозы":!n?L"Наблюдение выключено":n<7?L"Часть папок недоступна":L"Наблюдение включено";
+ W info=L"Папок под наблюдением: "+number(n)+L" из 7";
  if(page==0){
  W missing=missingSettings(autoStart,admin::running(),updates::hourly);
  bool setup=!missing.empty();
  warn=warn||setup;
  box(x,y,w,194,warn?0xFFFFE6E9:0xFFDBF5EE,18);
- text(setup&&found.empty()?L"Настройка не завершена":state,x+25,y+13,w-202,43,24,warn?0xFFB91C30:ink,true);
- text(found.empty()?(setup?state:W(L"Контроль настроек активен")):L"Откройте список и проверьте файлы",x+26,y+54,w-210,27,15,muted);
+ text(setup&&confirmed==0?L"Настройка не завершена":state,x+25,y+13,w-202,43,24,warn?0xFFB91C30:ink,true);
+ text(confirmed==0?(setup?state:W(L"Контроль настроек активен")):L"Откройте список и проверьте файлы",x+26,y+54,w-210,27,15,muted);
  text(setup?L"Нужно: "+missing:info,x+26,y+82,w-189,28,14,setup?0xFFB91C30:muted);
- button(found.empty()?1:10,found.empty()?L"Управление":L"Посмотреть",x+26,y+128,145);
+ button(confirmed==0?1:10,confirmed==0?L"Управление":L"Посмотреть",x+26,y+128,145);
  if(setup)button(6,L"Настроить",x+185,y+128,140,false);
  badge(x+w-108,y+97,warn?0xFFBA142B:accent,warn);
  float card=(w-28)/3;
@@ -144,17 +153,17 @@ struct Painter{
  box(x,y,w,107,white);text(state,x+20,y+11,w-195,38,21,ink,true);
  text(info,x+20,y+50,w-185,28,15,muted);
  button(16,monitor::enabled?L"Остановить":L"Включить",x+w-163,y+31,143,!monitor::enabled);
- text(L"Загрузки, рабочий стол, автозагрузка и документы",x,y+112,w,29,15,ink,true);
+ text(L"Загрузки, документы, изображения, оба рабочих стола и обе автозагрузки",x,y+112,w,29,15,ink,true);
  text(L"После записи: "+number(liveCount)+L" проверено, "+number(liveSkipped)+L" пропущено. События — в журнале.",x,y+143,w,27,14,muted);
  button(27,sandbox::active?L"Остановить процесс":L"Изолировать EXE / SFX",x,y+181,237);
- button(10,L"Угрозы: "+number(found.size()),x+249,y+181,149,false);
+ button(10,L"Разбор: "+number(total),x+249,y+181,149,false);
  button(35,L"Меню EXE",x+410,y+181,149,false);
  size_t count;W dest,alarm;{Lock l(defense::mutex);count=defense::shields.size();dest=defense::folder;alarm=defense::alert;}
  text(count?L"Только чтение: "+number(count)+L"   ·   "+dest:L"Защита от шифрования документов",x,y+235,w,28,16,ink,true);
  button(28,count?L"Разрешить запись":L"Защитить папку",x,y+273,180,false);
  button(31,batchEnabled?L"Проводник: BAT/CMD включено":L"Проводник: включить BAT/CMD",x+194,y+273,275,!batchEnabled);
  button(36,L"Ярлык EXE",x+481,y+273,126,false);
- text(sandbox::active?L"AppContainer · CPU до 20% · 256 МиБ · до 2 минут":busy?L"Проверяем…":status.empty()?alarm:status,x,y+323,w,40,14,muted);
+ text(sandbox::active?L"AppContainer · CPU до 5% · 64 МиБ · до 2 минут":busy?L"Проверяем…":status.empty()?alarm:status,x,y+323,w,40,14,muted);
  }else if(page==2){
  if(scanning){
  box(x,y,w,213,white);text(gaming?L"Пауза · игровой режим":paused?L"На паузе":L"Проверка файлов",x+22,y+17,w-40,41,21,ink,true);
@@ -167,27 +176,35 @@ struct Painter{
  entry(13,L"\uE8B7",L"Выборочная проверка",L"Выберите файл, папку или диск",y+184,1);
  text(last,x+2,y+267,w,36,14,muted);
  }
- button(10,L"Угрозы: "+number(found.size()),x,y+313,183,false);
+ button(10,L"Разбор: "+number(total),x,y+313,183,false);
  }else if(page==3||page==7){
  bool q=page==3;int count=q?items.size():found.size();selection=std::clamp(selection,0,std::max(0,count-1));
  box(x,y,w,182,white);
+ displayed={};reviewing=false;
  if(count){
+ if(!q){displayed=found[selection];reviewing=selection>=confirmed;}
  W p=q?vault::show(items[selection].path):found[selection].path;
  text(fs::path(p).filename().wstring(),x+20,y+12,w-164,35,18,ink,true);
  text(number(selection+1)+L" из "+number(count),x+w-140,y+13,120,31,14,muted,false,2);
  text(p,x+20,y+52,w-40,29,14,muted);
- text(q?timeLeft(items[selection].until):!found[selection].reason.empty()?(locked(p)?L"Заблокирован · ":L"Возможная угроза: ")+found[selection].reason:(locked(p)?L"Угроза · доступ заблокирован":L"Угроза · доступ не заблокирован"),x+20,y+83,w-40,27,15,q?red:accent,true);
- button(q?19:21,q?L"Восстановить":L"В карантин",x+20,y+124,150);button(q?20:22,q?L"Удалить":defense::lower(fs::path(p).extension().wstring())==L".exe"?L"В изоляции":L"Разрешить на 30 с",x+182,y+124,165,false);
+ text(q?timeLeft(items[selection].until):!found[selection].reason.empty()?(locked(p)?L"Заблокирован · ":L"Не подтверждено · ")+found[selection].reason:(locked(p)?L"Угроза · доступ заблокирован":L"Угроза · доступ не заблокирован"),x+20,y+83,w-40,27,15,q?red:accent,true);
+ bool exe=defense::lower(fs::path(p).extension().wstring())==L".exe";
+ if(q){button(19,L"Восстановить",x+20,y+124,150);button(20,L"Удалить",x+182,y+124,165,false);}
+ else{
+ button(21,L"В карантин",x+14,y+124,118);
+ if(reviewing&&exe)button(22,L"Запустить в изоляции",x+140,y+124,194,false);
+ if(reviewing)button(48,L"Разрешить",x+(exe?342:140),y+124,115,false);
+ }
  if(count>1){button(17,L"‹",x+w-123,y+124,46,false);button(18,L"›",x+w-65,y+124,46,false);}
  }else{
  glyph(q?L"\uE72E":L"\uE73E",x+w/2-16,y+42,30);
  text(q?L"Карантин пуст":L"Список пуст",x,y+88,w,42,21,ink,true,1);
  }
  if(q){
- button(23,L"Добавить файл",x,y+202,177);
+ button(23,L"Добавить файлы",x,y+202,177);
  if(cleanup::searching)button(34,cleanup::cancelSearch?L"Останавливаем…":L"Остановить поиск",x+190,y+202,229,false);
  else if(count&&!busy)button(33,L"Удалить и найти копии",x+190,y+202,229,false);
- text(L"До 15 ГиБ на файл. Удаление через 15 минут.",x,y+258,w,31,15,red,true);
+ text(L"Любые форматы, включая DLL · до 15 ГиБ на файл. Удаление через 15 минут.",x,y+258,w,31,15,red,true);
  }else button(3,L"Открыть карантин",x,y+207,185,false);
  text(cleanup::searching?L"Файл удалён. Поиск копий · просмотрено "+number(cleanup::visitedCount):busy?W(L"Обработка файла…"):status,x,y+308,w,42,15,muted);
  }else if(page==4){
@@ -209,7 +226,7 @@ struct Painter{
  button(46,L"Настроить UAC",x+w-193,y+68,180,false);
  row(2,L"Microsoft Defender",sys.defender,sys.defRisk&&!sysguard::mute);
  button(41,sysguard::mute?L"Вернуть уведомления":L"Не беспокоить",x+w-193,y+129,180,false);
- row(3,L"Автозагрузка",sysguard::changed?L"Есть изменения · проверьте список":sys.partial?L"Часть записей недоступна":L"Под наблюдением · "+number(sys.entries.size()),sysguard::changed);
+ row(3,L"Автозагрузка и файлы Windows",sysguard::changed?L"Есть изменения · проверьте список":(sys.partial||sys.limited)?L"Часть записей недоступна":L"Под наблюдением · "+number(sys.entries.size()),sysguard::changed);
  button(42,L"Показать записи",x+w-193,y+190,180,sysguard::changed);
  row(4,L"Выключение и перезагрузка",!sysguard::confirm?L"Без подтверждения":sysguard::allowedUntil>GetTickCount64()?L"Разрешено на одну минуту":L"Нужно подтверждение",false);
  button(43,sysguard::confirm?L"Изменить":L"Запрашивать",x+w-193,y+251,180,false);

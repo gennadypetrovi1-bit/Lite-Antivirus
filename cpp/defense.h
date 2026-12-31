@@ -47,12 +47,13 @@ inline W shield(const W&root){
  return L"Только чтение: "+std::to_wstring(shields.size())+L"   ·   Пропуски: "+std::to_wstring(missed)+(visited>20000||shields.size()>=1024?L"   ·   Лимит":L"");
 }
 inline void clear(){Lock l(mutex);shields.clear();folder.clear();}
-inline std::shared_ptr<File> gate(const W&p){
+inline std::shared_ptr<File> gate(const W&p,const W&expected={}){
  require(lower(fs::path(p).extension().wstring())==L".exe",L"Выберите файл EXE");
  require(p.size()>3&&p[1]==L':'&&GetDriveTypeW(p.substr(0,3).c_str())==DRIVE_FIXED,L"Нужен локальный EXE");
  require(!locked(p),L"Запуск заблокирован");
  auto f=std::make_shared<File>(CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
  auto hash=digestFile(*f);
+ require(expected.empty()||expected==hash,L"Файл изменился. Проверьте его заново.");
  if(knownBad(hash)){requestReview(p,hash);throw W(L"Запуск приостановлен по локальному списку. Облачного подтверждения нет.");}
  return f;
 }

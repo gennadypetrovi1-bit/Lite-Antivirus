@@ -1,5 +1,6 @@
 #pragma once
 #include "core.h"
+#include <taskschd.h>
 namespace sysguard {
 constexpr UINT Report=WM_APP+12;
 inline bool mute=false,confirm=true;
@@ -8,7 +9,7 @@ inline std::atomic<bool> checking=false;
 inline std::thread worker;
 struct Status{
  W task=L"Проверяем…",uac=L"Проверяем…",defender=L"Проверяем…";
- bool taskRisk=false,uacRisk=false,defRisk=false,partial=false;
+ bool taskRisk=false,uacRisk=false,defRisk=false,limited=false,partial=false;
  std::map<W,W> entries;
 };
 inline Status current,pending;
@@ -70,7 +71,8 @@ inline void readFolder(Status&s,const W&dir,const W&label){
  }
  if(ec)s.partial=true;
 }
-inline Status inspect(){
+#include "startwatch.h"
+inline Status inspect(bool force=false){
  Status s;
  W key=L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
  int user=policy(HKEY_CURRENT_USER,key,L"DisableTaskMgr"),machine=policy(HKEY_LOCAL_MACHINE,key,L"DisableTaskMgr");
@@ -90,7 +92,7 @@ inline Status inspect(){
  }
  readFolder(s,known(FOLDERID_Startup),L"Моя папка");
  readFolder(s,known(FOLDERID_CommonStartup),L"Общая папка");
- return s;
+ extra(s,force);return s;
 }
 inline W diff(const Status&a,const Status&b){
  W msg;
@@ -101,14 +103,14 @@ inline W diff(const Status&a,const Status&b){
  for(auto&[k,v]:a.entries)if(!b.entries.count(k))msg+=L"− "+k+L"\n";
  return msg;
 }
-inline void tick(){
+inline void tick(bool force=false){
  if(checking||stopping)return;
  if(worker.joinable())worker.join();
  checking=true;
  try{
- worker=std::thread([]{
+ worker=std::thread([force]{
  SetThreadPriority(GetCurrentThread(),THREAD_MODE_BACKGROUND_BEGIN);
- try{pending=inspect();}catch(...){pending=Status{};pending.partial=true;}
+ try{pending=inspect(force);}catch(...){pending=Status{};pending.partial=true;}
  if(!PostMessageW(window,Report,0,0))checking=false;
  });
  }catch(...){checking=false;throw;}

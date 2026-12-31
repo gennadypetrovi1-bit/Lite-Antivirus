@@ -27,8 +27,8 @@ deny={hashlib.md5(x.encode()).digest() for x in ('','abc','test','hello','hello 
 allhash=set()
 sources=[]
 with concurrent.futures.ThreadPoolExecutor(3) as pool:
- for result in pool.map(get,range(500,522)):
-  if result is None:continue
+ for result in pool.map(get,range(494,522)):
+  if result is None:sys.exit('Incomplete index, keeping previous snapshot')
   info,rows=result
   sources.append(info)
   allhash.update(bytes.fromhex(x.decode()) for x in rows if len(set(x))>=6)

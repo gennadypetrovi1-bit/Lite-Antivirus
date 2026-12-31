@@ -48,8 +48,8 @@ void refreshVault(){
  items=vault::list();
 }
 void expire(){
- bool changed=false;
- for(auto&item:items)if(item.until&&item.until<=now()){
+ bool changed=false;auto time=now();
+ for(auto&item:items)if(item.until&&item.until<=time){
  try{vault::purge(item,true);changed=true;}
  catch(...){continue;}
  }
@@ -129,18 +129,48 @@ template<typename F>void run(F job){
 }
 void isolate(W p,W hash){
  if(p.empty())return;
- if(ask(L"Убрать файл в карантин?\n\n"+p+L"\n\nОригинал будет удалён после проверки копии. Через 15 минут копия удалится навсегда. Если приложение закрыто, удаление произойдёт при следующем запуске.",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return;
+ if(ask(L"Убрать файл в карантин?\n\n"+p+L"\n\nПрограмма может перестать работать. Оригинал будет удалён после проверки копии. Через 15 минут копия удалится навсегда. Если приложение закрыто, удаление произойдёт при следующем запуске.",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return;
  go(3);
  run([p,hash]{
  release(p);
  try{vault::isolate(p,hash);}catch(...){if(knownBad(hash))requestReview(p,hash);throw;}
- Lock l(guard);matches.erase(std::remove_if(matches.begin(),matches.end(),[&](const Match&m){return m.path==p;}),matches.end());
+ Lock l(guard);forgetReview(p);matches.erase(std::remove_if(matches.begin(),matches.end(),[&](const Match&m){return m.path==p;}),matches.end());
  return W(L"Файл помещён в карантин");});
 }
-void runIsolated(W path){
+void manualVault(){
+ IFileOpenDialog* dlg=nullptr;
+ require(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dlg))));
+ struct Dialog{IFileOpenDialog*p;~Dialog(){p->Release();}}close{dlg};
+ COMDLG_FILTERSPEC types[]={{L"Все файлы",L"*.*"},{L"Библиотеки DLL",L"*.dll"}};
+ dlg->SetFileTypes(2,types);dlg->SetTitle(L"Добавить в карантин · Ctrl для выбора нескольких файлов");
+ DWORD flags=0;require(SUCCEEDED(dlg->GetOptions(&flags))&&SUCCEEDED(dlg->SetOptions(flags|FOS_NODEREFERENCELINKS|FOS_ALLOWMULTISELECT|FOS_DONTADDTORECENT|FOS_FILEMUSTEXIST|FOS_FORCEFILESYSTEM)));
+ if(FAILED(dlg->Show(window)))return;
+ IShellItemArray* files=nullptr;require(SUCCEEDED(dlg->GetResults(&files)));
+ struct Array{IShellItemArray*p;~Array(){p->Release();}}drop{files};
+ DWORD count=0;require(SUCCEEDED(files->GetCount(&count))&&count>0);
+ std::vector<W> paths;
+ for(DWORD i=0;i<count;i++){
+ IShellItem* item=nullptr;require(SUCCEEDED(files->GetItemAt(i,&item)));
+ PWSTR value=nullptr;auto hr=item->GetDisplayName(SIGDN_FILESYSPATH,&value);item->Release();
+ require(SUCCEEDED(hr));paths.emplace_back(value);CoTaskMemFree(value);
+ }
+ if(count==1){isolate(paths.front(),L"");return;}
+ if(ask(L"Переместить выбранные файлы в карантин? Количество: "+number(count)+L"\nПрограммы могут перестать работать. Оригиналы будут удалены, копии удалятся навсегда через 15 минут.",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return;
+ go(3);run([paths]{
+ size_t ok=0;
+ for(auto&p:paths){
+ try{
+ if(locked(p))throw W(L"Заблокирован. Используйте «Разбор файлов»");
+ vault::isolate(p,L"");++ok;Lock l(guard);forgetReview(p);
+ }catch(W err){logEvent(err+L" · "+p);}catch(...){logEvent(L"Ошибка карантина · "+p);}
+ }
+ return W(L"В карантине: ")+number(ok)+L" из "+number(paths.size())+(ok==paths.size()?L"":L" · см. журнал");
+ });
+}
+void runIsolated(W path,W expected=L""){
  go(1);
- run([path]{
- auto held=defense::gate(path);
+ run([path,expected]{
+ auto held=defense::gate(path,expected);
  bool sfx=sandbox::archive(*held);
  auto why=reputation::reason(path,true,held->h);
  W notice=sfx?L"Признаки SFX. Проверить распаковку в изоляции?":L"Запустить EXE в изоляции?";
@@ -170,19 +200,21 @@ void systemResult(){
  using namespace sysguard;
  if(!checking||!worker.joinable())return;
  worker.join();checking=false;
+ bool same=ready&&pending.entries==current.entries&&pending.task==current.task&&pending.uac==current.uac&&pending.defender==current.defender&&pending.partial==current.partial&&pending.limited==current.limited;
+ if(same)return;
  W notice;
  if(pending.taskRisk&&(!ready||!current.taskRisk))notice+=L"Диспетчер задач запрещён. ";
  if(pending.uacRisk&&(!ready||pending.uac!=current.uac))notice+=L"UAC ослаблен. ";
  if(!mute&&pending.defRisk&&(!ready||pending.defender!=current.defender))notice+=L"Defender: "+pending.defender+L". ";
- if(!pending.partial){
+ {
  wchar_t saved[65]{};DWORD len=sizeof saved;
  auto rc=RegGetValueW(HKEY_CURRENT_USER,prefs,L"StartupSnapshot",RRF_RT_REG_SZ,nullptr,saved,&len);
  auto hash=stamp(pending);
- if(rc==ERROR_FILE_NOT_FOUND&&!ready)acceptStartup(hash);
+ if(rc==ERROR_FILE_NOT_FOUND)acceptStartup(hash);
  else if(rc!=ERROR_SUCCESS||hash!=saved){
  W delta=ready?diff(current,pending):W{};
  if(!changed||!delta.empty()){
- notice+=L"Изменилась автозагрузка.";
+ notice+=L"Изменения в автозагрузке или компонентах Windows.";
  if(!delta.empty())changes=(delta+changes).substr(0,2000);
  }
  changed=true;
@@ -199,7 +231,7 @@ void systemResult(){
 }
 void act(int id){
  if(id==39){go(8);sysguard::tick();return;}
- if(id==40){sysguard::tick();return;}
+ if(id==40){sysguard::tick(true);return;}
  if(id==45||id==46){
  wchar_t dir[MAX_PATH]{};auto n=GetSystemDirectoryW(dir,MAX_PATH);require(n&&n<MAX_PATH);
  auto tool=fs::path(dir)/(id==45?L"Taskmgr.exe":L"UserAccountControlSettings.exe");
@@ -213,14 +245,17 @@ void act(int id){
  if(!sysguard::ready)return;
  auto snapshot=sysguard::current;
  W list=sysguard::changes.empty()?L"":L"Изменения за сеанс\n"+sysguard::changes+L"\n";
- list+=L"Записи автозагрузки\n";
+ if(snapshot.partial||snapshot.limited)list+=L"Часть данных недоступна.\n";
+ list+=L"Автозагрузка и компоненты Windows\n";
  for(auto&entry:snapshot.entries)list+=entry.first+L"\n";
- bool truncated=list.size()>1800;
- if(truncated)list=list.substr(0,1800)+L"\nСписок сокращён.";
- if(snapshot.partial)list+=L"\nЧасть записей недоступна.";
- if(!sysguard::changed||snapshot.partial||truncated)ask(list,MB_OK|MB_ICONINFORMATION);
- else if(ask(list+L"\nЗапомнить этот список для сравнения? Это не разрешает запуск программ.")==IDYES)
- acceptStartup(sysguard::stamp(snapshot));
+ while(!list.empty()){
+ size_t cut=0;
+ for(int i=0;i<13&&cut<list.size();++i){auto pos=list.find(L'\n',cut);cut=pos==W::npos?list.size():pos+1;}
+ auto chunk=list.substr(0,cut);list.erase(0,cut);
+ if(!list.empty()){if(ask(chunk+L"\nДалее?",MB_YESNO|MB_ICONINFORMATION)!=IDYES)return;}
+ else if(!sysguard::changed||snapshot.partial)ask(chunk,MB_OK|MB_ICONINFORMATION);
+ else if(ask(chunk+L"\nЗапомнить доступные записи для сравнения?") == IDYES&&sysguard::stamp(snapshot)==sysguard::stamp(sysguard::current))acceptStartup(sysguard::stamp(snapshot));
+ }
  redraw();return;
  }
  if(id==43){
@@ -287,17 +322,21 @@ void act(int id){
  return W(L"Файл восстановлен. Облачный результат смотрите в журнале.");
  });
  }
- if(id==21||id==22){
- Match m;{Lock l(guard);if(selection>=int(matches.size()))return;m=matches[selection];}
- if(id==22){
- if(defense::lower(fs::path(m.path).extension().wstring())==L".exe"){runIsolated(m.path);return;}
- if(!monitor::enabled){error(L"Включите наблюдение для повторной проверки.");return;}
- if(ask(L"Снять блокировку? Файл сможет запускаться.\n\n"+m.path+L"\n\nПри работающем наблюдении повторим проверку через 30 секунд. Изменения могут вызвать проверку раньше.",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return;
- allowBriefly(m,GetTickCount64());logEvent(L"Повторная проверка через 30 с · "+m.path);
+ if(id==21||id==22||id==48){
+ Match m=displayed;bool review=reviewing;
+ if(page!=7||m.path.empty())return;
+ {
+ Lock l(guard);auto& list=review?reviews:matches;
+ if(std::none_of(list.begin(),list.end(),[&](auto&v){return v.path==m.path&&v.hash==m.hash;}))return;
  }
  if(id==21)isolate(m.path,m.hash);
+ if(review&&id==22)runIsolated(m.path,m.hash);
+ if(review&&id==48&&ask(L"Оставить файл на месте и убрать из списка до следующей проверки?\n\n"+m.path+L"\n\nФайл не запустится. Онлайн-проверка и защита останутся включены.")==IDYES){
+ {Lock l(guard);reviews.erase(std::remove_if(reviews.begin(),reviews.end(),[&](auto&v){return v.path==m.path&&v.hash==m.hash;}),reviews.end());}
+ logEvent(L"Оставлен до новой проверки · "+m.path);redraw();
  }
- if(id==23)isolate(pick(),L"");
+ }
+ if(id==23)manualVault();
  if(id==24||id==25){
  W p=pick();if(p.empty())return;bool vt=id==25;
  if(ask(W(L"Передать ")+(vt?L"VirusTotal":L"Kaspersky")+L" отпечаток SHA-256?\n"+p+L"\nСам файл останется на компьютере.")!=IDYES)return;
@@ -398,7 +437,26 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(l==WM_RBUTTONUP){POINT pt;GetCursorPos(&pt);auto menu=CreatePopupMenu();AppendMenuW(menu,0,1,L"Открыть");AppendMenuW(menu,0,4,(L"Игровой режим · "+gameLabel()).c_str());AppendMenuW(menu,0,3,L"Перезапустить");AppendMenuW(menu,0,2,L"Завершить работу");SetForegroundWindow(h);
  int cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,h,nullptr);DestroyMenu(menu);if(cmd==1)activate();if(cmd==2)quit();if(cmd==3)quit(true);if(cmd==4)setGame((gameMode+1)%3);}
  return 0;
- case WM_TIMER:if(w==2){try{autoStart=startupActive();}catch(...){autoStart=false;}sysguard::tick();redraw();return 0;}watchdog::pulse();watchdog::receive();gameTick();if(!gaming)updates::tick();expire();if(IsWindowVisible(h)&&!IsIconic(h)&&(busy||scanning||page==1||(page==3&&!items.empty())))redraw();return 0;
+ case WM_TIMER:{
+ bool visible=IsWindowVisible(h)&&!IsIconic(h);
+ if(w==2){
+ if(visible&&(page==0||page==6)){
+ static bool prevAdmin=false;bool old=autoStart;
+ try{autoStart=startupActive();}catch(...){autoStart=false;}
+ bool active=admin::running();if(old!=autoStart||active!=prevAdmin)redraw();prevAdmin=active;
+ }
+ sysguard::tick();return 0;
+ }
+ watchdog::pulse();watchdog::receive();gameTick();if(!gaming)updates::tick();if(!items.empty())expire();
+ if(!visible)return 0;
+ static u64 live=0,miss=0;
+ bool activity=live!=liveCount||miss!=liveSkipped;
+ live=liveCount;miss=liveSkipped;
+ if((busy&&page!=5)||(scanning&&(page==0||page==2))||(activity&&(page==1||page==2||page==7))||(page==3&&!items.empty()))redraw();
+ if(page==8&&sysguard::allowedUntil&&GetTickCount64()>=sysguard::allowedUntil){sysguard::allowedUntil=0;redraw();}
+ return 0;
+ }
+ case WM_SHOWWINDOW:if(w)InvalidateRect(h,nullptr,FALSE);break;
  case WM_CLOSE:{
  int answer=ask(L"Свернуть Lite Antivirus в трей?\n\nДа — продолжить работу в фоне.\nНет — перейти к выходу.",MB_YESNOCANCEL|MB_ICONQUESTION);
  if(answer==IDYES){if(full)toggle();ShowWindow(h,SW_HIDE);}else if(answer==IDNO)quit();return 0;}
@@ -431,12 +489,13 @@ void preview(){
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
  CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
- GdiplusStartupInput input;ULONG_PTR token;GdiplusStartup(&token,&input,nullptr);
+ ULONG_PTR token=0;
  try{
  int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
  if(!argv)return 2;
  W option=argc>1?argv[1]:L"",fileArg=argc==3?argv[2]:L"";
  LocalFree(argv);
+ if(option==L"--admin-watch")budget(150,16);
  if(option==L"--admin-watch")return admin::watch(wcstoul(fileArg.c_str(),nullptr,10));
  if(sandbox::elevated()){error(L"Откройте Lite Antivirus обычным щелчком. Модуль проверки процессов сам запросит права администратора.");return 3;}
  if(option==L"--check-batch"||option==L"--smart-open"){
@@ -458,8 +517,10 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  auto single=CreateMutexW(nullptr,FALSE,L"Local\\LiteAntivirusCppSession");require(single);
  if(GetLastError()==ERROR_ALREADY_EXISTS){
  auto h=FindWindowW(L"LiteAntivirusCPP",nullptr);if(h){ShowWindow(h,SW_RESTORE);SetForegroundWindow(h);}return 0;}
- return watchdog::supervise(option==L"--tray");
+ budget(100,12);return watchdog::supervise(option==L"--tray");
  }
+ GdiplusStartupInput input;require(GdiplusStartup(&token,&input,nullptr)==Ok);
+ if(!budget(700,64))logEvent(L"Windows не применила все ограничения ресурсов");
  batchEnabled=explorer::active();
  icon=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,64,64,0);
  loadDB();

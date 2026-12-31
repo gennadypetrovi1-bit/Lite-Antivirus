@@ -84,10 +84,11 @@ inline W decode(File&f,File*out,Bytes&tag,u64 total,u64* decodedSize=nullptr){
  }
 }
 inline void isolate(const W&p,const W&expected){
- File src(CreateFileW(p.c_str(),GENERIC_READ|DELETE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
+ HANDLE raw=CreateFileW(p.c_str(),GENERIC_READ|DELETE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+ require(raw!=INVALID_HANDLE_VALUE,L"Файл занят или недостаточно прав. Закройте приложение и повторите.");File src(raw);
  BY_HANDLE_FILE_INFORMATION info{};require(GetFileInformationByHandle(src.h,&info)&&ordinary(info.dwFileAttributes)&&info.nNumberOfLinks==1&&!(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_SYSTEM)),L"Нужен обычный файл без ссылок");
  W path=real(src.h),plain=show(path);wchar_t win[MAX_PATH],exe[32768];GetWindowsDirectoryW(win,MAX_PATH);GetModuleFileNameW(nullptr,exe,32768);
- require(plain.size()>3&&plain[1]==L':'&&!inside(plain,win)&&!inside(plain,home.wstring())&&!inside(plain,known(FOLDERID_ProgramFiles))&&!inside(plain,known(FOLDERID_ProgramFilesX86))&&_wcsicmp(plain.c_str(),exe)!=0,L"Защищённый путь");
+ require(plain.size()>3&&plain[1]==L':'&&!inside(plain,win)&&!inside(plain,home.wstring())&&_wcsicmp(plain.c_str(),exe)!=0,L"Защищённый путь");
  u64 total=src.size();require(total<=MaxFile,L"Лимит 15 ГиБ");
  require(fs::space(home).available>total+total/100+4*MiB,L"Мало места для копии");
  auto tag=zone(src.h,path);BYTE rand[16];require(BCryptGenRandom(nullptr,rand,sizeof rand,BCRYPT_USE_SYSTEM_PREFERRED_RNG)>=0);

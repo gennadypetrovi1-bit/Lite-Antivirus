@@ -26,7 +26,7 @@ inline const W paths[]={
  L"/sylvode/sd-signatures/main/hashes/sha256/urlhaus.txt"};
 inline const W names[]={L"Signature Base",L"Ambekar 1",L"Ambekar 2",L"Ambekar 3",L"MalwareBazaar",L"URLhaus",L"VirusShare"};
 inline std::string get(const W&domain,const W&path,size_t limit,const W&tag={},W* received=nullptr){
- cloud::Http session(WinHttpOpen(L"Lite Antivirus/1.0",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,nullptr,nullptr,0));
+ cloud::Http session(WinHttpOpen(L"Lite Antivirus/1.1.1",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,nullptr,nullptr,0));
  WinHttpSetTimeouts(session.h,6000,8000,10000,15000);
  cloud::Http host(WinHttpConnect(session.h,domain.c_str(),443,0));
  cloud::Http req(WinHttpOpenRequest(host.h,L"GET",path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH));
@@ -51,16 +51,30 @@ inline void syncVirusShare(){
 inline fs::path file(int i){return home/(i?L"feed"+std::to_wstring(i)+L".txt":W(L"feed.txt"));}
 inline std::set<W> validate(int i,const std::string&data){
  if(i==0)return parse(data);
- std::set<W> out;size_t rows=0;std::string line;
- std::istringstream input(data);
- while(std::getline(input,line)){
- while(!line.empty()&&(line.back()=='\r'||line.back()==' '||line.back()=='\t'))line.pop_back();
- line.erase(0,line.find_first_not_of(" \t"));
- if(line.empty()||line[0]=='#')continue;
- auto tail=i==4?" MalwareBazaar.Recent":i==5?" URLhaus.Payload":"";
- require(line.size()>=64&&line.substr(64)==tail&&line.find_first_not_of("0123456789abcdefABCDEF",0)>=64,L"Ошибка формата");
- W h(line.begin(),line.begin()+64);for(auto&c:h)c=towlower(c);++rows;
- if(!inPacked(h))out.insert(h);
+ std::set<W> out;size_t rows=0;
+ std::string_view input(data);
+ const std::string_view tail=i==4?" MalwareBazaar.Recent":i==5?" URLhaus.Payload":"";
+ static constexpr auto digits=[]{
+ std::array<BYTE,256> d{};
+ for(int i=0;i<256;++i)d[i]=i>='0'&&i<='9'?i-'0':i>='a'&&i<='f'?i-'a'+10:i>='A'&&i<='F'?i-'A'+10:255;
+ return d;
+ }();
+ while(!input.empty()){
+ auto end=input.find('\n');auto line=input.substr(0,end);
+ input.remove_prefix(end==input.npos?input.size():end+1);
+ auto begin=line.find_first_not_of(" \t");
+ if(begin==line.npos)continue;
+ line.remove_prefix(begin);
+ while(!line.empty()&&(line.back()=='\r'||line.back()==' '||line.back()=='\t'))line.remove_suffix(1);
+ if(line.empty()||line.front()=='#')continue;
+ require(line.size()==64+tail.size()&&line.substr(64)==tail,L"Ошибка формата");
+ BYTE key[32];
+ for(unsigned j=0;j<32;j++){
+ auto a=digits[BYTE(line[2*j])],b=digits[BYTE(line[2*j+1])];
+ require((a|b)<16,L"Ошибка формата");key[j]=BYTE(a*16+b);
+ }
+ require(++rows<=100000,L"Слишком большой список");
+ if(!packedContains(key))out.insert(hex(key,32));
  }
  size_t minimum[]={0,50000,10000,1,1,1};
  require(rows>=minimum[i]&&rows<=100000,L"Неполный список");
@@ -76,12 +90,18 @@ inline void apply(const std::string&data,int i=0){
  }catch(...){if(created)DeleteFileW(tmp.c_str());throw;}
  merge(db);
 }
+inline W contentId(const std::string& data){
+ SHA sha;sha.add((BYTE*)data.data(),data.size());return sha.finish();
+}
+inline W loaded[6];
 inline void syncList(int i){
  static W tags[6];
  W incoming;
  auto body=get(L"raw.githubusercontent.com",paths[i],8*MiB,fs::is_regular_file(file(i))?tags[i]:W{},&incoming);
  if(body.empty())return;
- updates::apply(body,i);
+ auto id=contentId(body);
+ if(loaded[i]!=id||!fs::is_regular_file(file(i))||fs::file_size(file(i))!=body.size())updates::apply(body,i);
+ loaded[i]=std::move(id);
  tags[i]=incoming;
 }
 inline ULONGLONG due[7]{},lastSuccess[7]{};
@@ -98,7 +118,9 @@ inline void init(){
  virusshare::load();
  for(int i=0;i<6;i++)try{
  auto p=file(i);if(!fs::exists(p)||fs::file_size(p)>8*MiB)continue;
- std::ifstream in(p,std::ios::binary);std::string data((std::istreambuf_iterator<char>(in)),{});merge(validate(i,data));
+ File in(CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
+ auto size=in.size();require(size>0&&size<=8*MiB);
+ std::string data(size_t(size),'\0');in.read(data.data(),DWORD(size));merge(validate(i,data));loaded[i]=contentId(data);
  auto age=fs::file_time_type::clock::now()-fs::last_write_time(p);
  auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(age).count();
  if(ms>=0&&ms<86400000){

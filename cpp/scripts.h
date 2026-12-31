@@ -1,7 +1,9 @@
 #pragma once
 namespace scripts {
 inline bool supported(const W&p){
- W e=fs::path(p).extension().wstring();for(auto&c:e)c=towlower(c);
+ auto dot=p.find_last_of(L'.');
+ if(dot==W::npos||p.size()-dot>4||!dot||p[dot-1]==L'\\'||p[dot-1]==L'/')return false;
+ W e=p.substr(dot);for(auto&c:e)c=towlower(c);
  static const std::set<W> types={L".bat",L".cmd",L".vbs",L".vbe",L".vps",L".ps1",L".js",L".wsf",L".hta"};
  return types.count(e);
 }
@@ -47,13 +49,16 @@ inline W analyze(std::string text){
  if(download&&eval)return L"загрузка и исполнение кода";
  return {};
 }
-inline W checkOpen(File&f){
- std::string raw(size_t(std::min<u64>(f.size(),512*1024)),0);
- f.read(raw.data(),raw.size());
+inline W checkBytes(std::string raw){
  if(raw.substr(0,3)=="\xef\xbb\xbf")raw.erase(0,3);
  if(raw.substr(0,2)=="\xff\xfe"||raw.substr(0,2)=="\xfe\xff")raw.erase(0,2);
  raw.erase(std::remove(raw.begin(),raw.end(),'\0'),raw.end());
  return analyze(std::move(raw));
+}
+inline W checkOpen(File&f){
+ std::string raw(size_t(std::min<u64>(f.size(),512*1024)),0);
+ f.read(raw.data(),raw.size());
+ return checkBytes(std::move(raw));
 }
 inline W check(const W&p){
  if(!supported(p))return {};

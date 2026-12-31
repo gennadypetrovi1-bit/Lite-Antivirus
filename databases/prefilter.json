@@ -1,7 +1,31 @@
 {
-  "count": 1441792,
-  "sha256": "e39874e337a21a8e371234ecf4f2cbcc500eff8682dd493cd08a36f4a3970c68",
+  "count": 1835008,
+  "sha256": "e5687640769899b14139922327eee32a004cc3175faefee12a0da5ff2407ef99",
   "sources": [
+    {
+      "url": "https://virusshare.com/hashfiles/VirusShare_00494.md5",
+      "sha256": "312be680c6ba64343084a2cf4cdd633363d655534295512ccaea30b3b44a7428"
+    },
+    {
+      "url": "https://virusshare.com/hashfiles/VirusShare_00495.md5",
+      "sha256": "6f8639eed7a27ad4cdc826a99df8be29458439b0c31578df1fc1a964590df06a"
+    },
+    {
+      "url": "https://virusshare.com/hashfiles/VirusShare_00496.md5",
+      "sha256": "f5878a4420e7f764326dc6f7b168469f741b5abaa0bc3e6b6fd71d0c80988124"
+    },
+    {
+      "url": "https://virusshare.com/hashfiles/VirusShare_00497.md5",
+      "sha256": "8ecc441d7c460e764dade8dd66c474481643d9c2a0a1883b998d78601998fa16"
+    },
+    {
+      "url": "https://virusshare.com/hashfiles/VirusShare_00498.md5",
+      "sha256": "f6d02cc0239b86b7dbf7b8a5dd048bfb6cbf739ccf4840fd061cf6caf96462e5"
+    },
+    {
+      "url": "https://virusshare.com/hashfiles/VirusShare_00499.md5",
+      "sha256": "ddb5bfe24e161cf7b620dec01c3f33ba970537860e597360be306a8271f60136"
+    },
     {
       "url": "https://virusshare.com/hashfiles/VirusShare_00500.md5",
       "sha256": "f6c8ba7aa5c6ec4d37f302a7c2fb1a87b7887b3e7323a8523f0e77c792add361"

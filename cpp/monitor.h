@@ -6,6 +6,8 @@ namespace monitor {
 inline std::atomic<bool> enabled=false;
 inline std::vector<std::thread> threads;
 inline std::mutex mux;
+inline std::condition_variable queueReady;
+inline HANDLE shutdownEvent=nullptr;
 inline std::map<W,ULONGLONG> queue;
 // Script notifications must not wait behind multi-gigabyte downloads.
 inline std::map<W,ULONGLONG> scriptQueue;
@@ -54,7 +56,8 @@ inline void watch(W root){
  OVERLAPPED ov{};ov.hEvent=event.h;ResetEvent(event.h);
  if(!ReadDirectoryChangesW(dir.h,buf,sizeof buf,TRUE,FILE_NOTIFY_CHANGE_FILE_NAME|FILE_NOTIFY_CHANGE_LAST_WRITE|FILE_NOTIFY_CHANGE_SIZE,nullptr,&ov,nullptr))break;
  if(!registered){++watchers;registered=true;redraw();initialScripts(root);}
- while(enabled&&!stopping&&WaitForSingleObject(event.h,300)==WAIT_TIMEOUT){}
+ if(shutdownEvent){HANDLE handles[]={event.h,shutdownEvent};WaitForMultipleObjects(2,handles,FALSE,INFINITE);}
+ else while(enabled&&!stopping&&WaitForSingleObject(event.h,300)==WAIT_TIMEOUT){}
  if(stopping||!enabled){CancelIoEx(dir.h,&ov);DWORD dummy;GetOverlappedResult(dir.h,&ov,&dummy,TRUE);break;}
  DWORD n=0;if(!GetOverlappedResult(dir.h,&ov,&n,TRUE))break;
  if(!n){initialScripts(root);++liveSkipped;logEvent(L"Переполнение очереди. Запустите проверку папки.");continue;}
@@ -63,9 +66,10 @@ inline void watch(W root){
  W path=root+L"\\"+W(rec->FileName,rec->FileNameLength/2);
  defense::observe(path,rec->Action,GetTickCount64());
  if(rec->Action==FILE_ACTION_ADDED||rec->Action==FILE_ACTION_RENAMED_NEW_NAME||rec->Action==FILE_ACTION_MODIFIED){
- if(scripts::supported(path))enqueueScript(path,true);
+ bool script=scripts::supported(path);if(script)enqueueScript(path,true);
  // Recheck after the editor has flushed and released the file.
- Lock l(mux);if(queue.size()<2048||queue.count(path))queue[path]=GetTickCount64()+(scripts::supported(path)?750:defense::lower(fs::path(path).extension().wstring())==L".exe"?650:1250);else ++liveSkipped;
+ Lock l(mux);if(queue.size()<2048||queue.count(path))queue[path]=GetTickCount64()+(script?750:defense::lower(fs::path(path).extension().wstring())==L".exe"?650:1250);else ++liveSkipped;
+ queueReady.notify_one();
  }
  if(!rec->NextEntryOffset)break;off+=rec->NextEntryOffset;
  }
@@ -82,8 +86,15 @@ inline void worker(){
    Lock l(mux);queue[path]=0;
  }
  W p;
- {Lock l(mux);auto t=GetTickCount64();for(auto it=queue.begin();it!=queue.end();++it)if(it->second<=t){p=it->first;queue.erase(it);break;}}
- if(p.empty()){Sleep(90);continue;}
+ {
+ std::unique_lock<std::mutex> l(mux);if(!enabled||stopping)break;
+ auto t=GetTickCount64(),next=t+1000;
+ for(auto it=queue.begin();it!=queue.end();++it){
+ if(it->second<=t){p=it->first;queue.erase(it);break;}
+ next=std::min(next,it->second);
+ }
+ if(p.empty()){queueReady.wait_for(l,std::chrono::milliseconds(next-t));continue;}
+ }
  auto a=GetFileAttributesW(p.c_str());if(a==INVALID_FILE_ATTRIBUTES||a&FILE_ATTRIBUTE_DIRECTORY){retries.erase(p);continue;}
  if(!ordinary(a)){++liveSkipped;continue;}
  try{
@@ -100,6 +111,6 @@ inline void worker(){
  }
  }
 }
-inline void start(){if(enabled.exchange(true))return;for(auto&r:folders())threads.emplace_back(watch,r);threads.emplace_back(worker);threads.emplace_back(scriptWorker);threads.emplace_back([]{downloads::worker(enabled);});}
-inline void stop(){{Lock l(mux);enabled=false;}scriptReady.notify_all();downloads::clear();for(auto&t:threads)if(t.joinable())t.join();threads.clear();Lock l(mux);queue.clear();scriptQueue.clear();}
+inline void start(){if(enabled.exchange(true))return;shutdownEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);for(auto&r:folders())threads.emplace_back(watch,r);threads.emplace_back(worker);threads.emplace_back(scriptWorker);threads.emplace_back([]{downloads::worker(enabled);});}
+inline void stop(){{Lock l(mux);enabled=false;}if(shutdownEvent)SetEvent(shutdownEvent);queueReady.notify_all();scriptReady.notify_all();downloads::clear();for(auto&t:threads)if(t.joinable())t.join();threads.clear();if(shutdownEvent){CloseHandle(shutdownEvent);shutdownEvent=nullptr;}Lock l(mux);queue.clear();scriptQueue.clear();}
 }
