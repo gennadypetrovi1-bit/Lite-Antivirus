@@ -1,0 +1,4 @@
+1 ICON "cpp/lite.ico"
+101 RCDATA "hash-iocs.txt"
+102 RCDATA "databases/sha256.bin"
+103 RCDATA "databases/prefilter.bin"

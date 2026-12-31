@@ -1,0 +1,17 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+if not exist .build mkdir .build
+if exist ".build\w64devkit\bin\g++.exe" set "PATH=%CD%\.build\w64devkit\bin;%PATH%"
+set "CXXFLAGS=-std=c++17 -DUNICODE -D_UNICODE -static -Os -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -s -Wl,--dynamicbase,--nxcompat,--high-entropy-va"
+set "LIBS=.build\lite.o -lcrypt32 -lbcrypt -lole32 -luuid -lshell32 -lgdi32 -lgdiplus -lcomdlg32 -lwinhttp -ldwmapi -lwintrust -lshlwapi -ladvapi32 -luserenv"
+windres -i cpp\lite.rc -o .build\lite.o || exit /b 1
+if "%1"=="test" (
+  g++ %CXXFLAGS% cpp\tests.cpp -o .build\unit.exe %LIBS% || exit /b 1
+  .build\unit.exe || exit /b 1
+  exit /b 0
+)
+g++ %CXXFLAGS% -mwindows -municode cpp\main.cpp -o .build\LiteAntivirus.exe %LIBS% || exit /b 1
+.build\LiteAntivirus.exe --preview
+if errorlevel 1 exit /b 1
+copy /b /y .build\LiteAntivirus.exe "lite antivirus 1.0.exe"

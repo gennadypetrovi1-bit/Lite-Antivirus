@@ -1,0 +1,86 @@
+{
+  "sources": [
+    {
+      "name": "aa",
+      "rows": 60000,
+      "added": 59998,
+      "rejected": 0,
+      "duplicate": 2
+    },
+    {
+      "name": "ab",
+      "rows": 20641,
+      "added": 20639,
+      "rejected": 0,
+      "duplicate": 2
+    },
+    {
+      "name": "ac",
+      "rows": 272,
+      "added": 3,
+      "rejected": 0,
+      "duplicate": 269
+    },
+    {
+      "name": "malwarebazaar",
+      "rows": 2019,
+      "added": 2019,
+      "rejected": 0,
+      "duplicate": 0
+    },
+    {
+      "name": "urlhaus",
+      "rows": 429,
+      "added": 393,
+      "rejected": 0,
+      "duplicate": 36
+    },
+    {
+      "name": "mb-5",
+      "rows": 2352,
+      "added": 2352,
+      "rejected": 0,
+      "duplicate": 0
+    },
+    {
+      "name": "mb-10",
+      "rows": 1609,
+      "added": 1314,
+      "rejected": 0,
+      "duplicate": 295
+    },
+    {
+      "name": "mb-15",
+      "rows": 1558,
+      "added": 1266,
+      "rejected": 0,
+      "duplicate": 292
+    },
+    {
+      "name": "mb-20",
+      "rows": 1851,
+      "added": 1579,
+      "rejected": 0,
+      "duplicate": 272
+    },
+    {
+      "name": "mb-25",
+      "rows": 3748,
+      "added": 3748,
+      "rejected": 0,
+      "duplicate": 0
+    },
+    {
+      "name": "mb-29",
+      "rows": 2339,
+      "added": 1734,
+      "rejected": 0,
+      "duplicate": 605
+    }
+  ],
+  "embedded": 1178,
+  "added": 95045,
+  "total": 96223,
+  "bytes": 3041440,
+  "sha256": "35f9f90c8996049b19d6ff8270d189794d6bf12d046409dffbcabfd2807a0282"
+}
