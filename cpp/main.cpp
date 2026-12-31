@@ -9,35 +9,21 @@ static WINDOWPLACEMENT saved{sizeof(saved)};
 static bool closing=false,shutdownPending=false;
 static HFONT editFont;
 static UINT trayRestart;
-fs::path startupShortcut(){
- W dir=known(FOLDERID_Startup);
- require(!dir.empty(),L"Не найдена папка автозагрузки");
- return fs::path(dir)/L"Lite Antivirus (user).lnk";
-}
-bool startupActive(){
- auto file=startupShortcut();
- if(!fs::is_regular_file(file))return false;
- IShellLinkW* link=nullptr;IPersistFile* pf=nullptr;
- if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link))))return false;
- wchar_t target[32768]{},args[256]{},exe[32768]{};
- bool ok=SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&pf)))&&SUCCEEDED(pf->Load(file.c_str(),STGM_READ))&&
- link->GetPath(target,32768,nullptr,SLGP_RAWPATH)==S_OK&&GetModuleFileNameW(nullptr,exe,32768)&&
- !_wcsicmp(exe,target)&&SUCCEEDED(link->GetArguments(args,256))&&!wcscmp(args,L"--tray");
- if(pf)pf->Release();link->Release();
- BYTE state[32]{};DWORD len=sizeof state;
- auto rc=RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder",file.filename().c_str(),RRF_RT_REG_BINARY,nullptr,state,&len);
- return ok&&(rc==ERROR_FILE_NOT_FOUND||rc==ERROR_PATH_NOT_FOUND||(rc==ERROR_SUCCESS&&len&&!(state[0]&1)));
-}
+#include "startup.h"
+bool startupActive(){return startup::active();}
 void setStartup(bool on){
- auto file=startupShortcut();
- if(!on){require(DeleteFileW(file.c_str()));autoStart=false;return;}
- require(!fs::exists(file),L"Ярлык уже есть. Проверьте путь и включите его в диспетчере задач → Автозагрузка.");
- wchar_t exe[32768]{};require(GetModuleFileNameW(nullptr,exe,32768)>0);
- IShellLinkW* link=nullptr;
- require(SUCCEEDED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link))));
- IPersistFile* pf=nullptr;
- bool ok=SUCCEEDED(link->SetPath(exe))&&SUCCEEDED(link->SetArguments(L"--tray"))&&SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&pf)))&&SUCCEEDED(pf->Save(file.c_str(),TRUE));
- if(pf)pf->Release();link->Release();require(ok,L"Не удалось сохранить ярлык");autoStart=startupActive();if(!autoStart)throw W(L"Проверьте разрешение в диспетчере задач → Автозагрузка");
+ auto file=startup::shortcut();auto exe=startup::executable();
+ auto old=startup::target(file);
+ if(!on){
+ require(startup::same(old,exe)&&DeleteFileW(file.c_str()),L"Ярлык изменён или недоступен");
+ autoStart=false;return;
+ }
+ if(!startup::same(old,exe)){
+ if(!fs::exists(file))startup::save(file,exe,{});
+ else require(startup::migrate(file,exe,true),L"Это чужой или повреждённый ярлык. Он сохранён.");
+ }
+ autoStart=startupActive();
+ if(!autoStart)throw W(L"Windows отключила этот ярлык. Проверьте раздел «Автозагрузка» в диспетчере задач.");
 }
 int ask(W s,UINT flags=MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION){
  return MessageBoxW(window,s.c_str(),L"Lite Antivirus",flags|MB_TOPMOST);
@@ -497,7 +483,11 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  LocalFree(argv);
  if(option==L"--admin-watch")budget(150,16);
  if(option==L"--admin-watch")return admin::watch(wcstoul(fileArg.c_str(),nullptr,10));
+ if(option==L"--repair-startup"&&sandbox::elevated())return 3;
  if(sandbox::elevated()){error(L"Откройте Lite Antivirus обычным щелчком. Модуль проверки процессов сам запросит права администратора.");return 3;}
+ if(option==L"--repair-startup"){
+ try{startup::migrate(startup::shortcut(),startup::executable(),true);return 0;}catch(...){return 1;}
+ }
  if(option==L"--check-batch"||option==L"--smart-open"){
  if(argc!=3)return 2;
  auto local=known(FOLDERID_LocalAppData);require(!local.empty());
@@ -539,7 +529,8 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  edits[i]=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",cloud::keys[i].c_str(),WS_CHILD|WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,0,0,1,1,window,nullptr,inst,nullptr);
  SendMessageW(edits[i],WM_SETFONT,(WPARAM)editFont,0);SendMessageW(edits[i],EM_SETLIMITTEXT,1024,0);
  }
- try{autoStart=startupActive();}catch(...){}
+ try{if(startup::migrate(startup::shortcut(),startup::executable(),false))logEvent(L"Обновлён ярлык автозагрузки");
+ autoStart=startupActive();}catch(...){logEvent(L"Не удалось проверить ярлык автозагрузки");}
  position();trayRestart=RegisterWindowMessageW(L"TaskbarCreated");addTray();
  gameMode=setting(L"GameMode",0)%3;gameTick();downloads::automatic=setting(L"CloudDownloads",1)!=0;
  sysguard::mute=setting(L"MuteDefender",0)!=0;sysguard::confirm=setting(L"ConfirmShutdown",1)!=0;

@@ -1,4 +1,4 @@
-Lite Antivirus 1.1.1
+Lite Antivirus 1.1.2
 
 Почему Windows может показать «Неизвестный издатель»?
 
