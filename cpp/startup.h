@@ -38,7 +38,7 @@ inline bool same(const W&a,const W&b){return !a.empty()&&!_wcsicmp(a.c_str(),b.c
 inline bool legacy(const W&old){
  if(old.size()<4||old[1]!=L':'||old[2]!=L'\\')return false;
  W name=fs::path(old).filename().wstring();
- for(auto candidate:{L"LiteAntivirus.exe",L"Lite Antivirus.exe",L"Lite Antivirus 1.0.exe",L"Lite Antivirus 1.1.exe",L"Lite Antivirus 1.1.1.exe",L"Lite Antivirus 1.1.2.exe"})
+ for(auto candidate:{L"LiteAntivirus.exe",L"Lite Antivirus.exe",L"Lite Antivirus 1.0.exe",L"Lite Antivirus 1.1.exe",L"Lite Antivirus 1.1.1.exe",L"Lite Antivirus 1.1.2.exe",L"Lite Antivirus 1.1.3.exe"})
  if(same(name,candidate))return true;
  return false;
 }

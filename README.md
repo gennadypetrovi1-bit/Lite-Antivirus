@@ -1,18 +1,22 @@
-# Lite Antivirus 1.1.2
+# Lite Antivirus 1.1.3
 
 [Изменения защиты](UPDATE-1.1.md) · [Оптимизация и замеры](UPDATE-1.1.1.md)
 
 Экспериментальный антивирус для Windows x64 на C++17 с отдельным расширением для Firefox.
 
-**[Скачать ZIP с установщиком и расширением](https://github.com/gennadypetrovi1-bit/Lite-Antivirus/releases/tag/v1.1.2)**
+**[Скачать ZIP с установщиком и расширением](https://github.com/gennadypetrovi1-bit/Lite-Antivirus/releases/tag/v1.1.3)**
 
-SHA-256 архива `Lite-Antivirus-1.1.2.zip` — `4d7dc05cfd94143939827cafa45576ae51f629ba24bf076d28f414267cafb443`.
+SHA-256 архива `Lite-Antivirus-1.1.3.zip` — `20389a7570bd00c5cef74e9d853bb83d287795e3598806ca800f4f0d39ac9893`.
 
 > Тестовая сборка. Не отключайте штатную защиту ради эксперимента. Возможны пропуски и ложные срабатывания. Карантин удаляет файлы через 15 минут. EXE подписаны локальным самоподписанным сертификатом, Windows может не доверять издателю. Не добавляйте сертификат в доверенные корни.
 
 ### Сборка из исходников
 
-Для Windows x64 понадобятся MinGW-w64 с g++ и windres в PATH и Python 3. Снимки сторонних баз отдельно в Git не хранятся. Для воспроизведения версии 1.1.2 выполните `python databases/extract_resources.py "путь к установленному lite antivirus 1.0.exe"`, затем `build-cpp.cmd`. Извлечение читает ресурсы проверенного EXE без его запуска. Сборка не подписывает результат. Для упаковки через Inno Setup используйте собственную подпись и замените ссылку на локальный сертификат в LiteAntivirus.iss. Исходники актуальной версии находятся в cpp, расширение — в browser.
+Для Windows x64 понадобятся MinGW-w64 с g++ и windres в PATH и Python 3. Снимки сторонних баз отдельно в Git не хранятся. Для воспроизведения версии 1.1.3 выполните `python databases/extract_resources.py "путь к установленному lite antivirus 1.0.exe"`, затем `build-cpp.cmd`. Извлечение читает ресурсы проверенного EXE без его запуска. Сборка не подписывает результат. Для упаковки через Inno Setup используйте собственную подпись и замените ссылку на локальный сертификат в LiteAntivirus.iss. Исходники актуальной версии находятся в cpp, расширение — в browser.
+
+### Проверка сценариев в 1.1.3
+
+Если вы ранее включили проверку BAT/CMD в Проводнике, установщик обновляет путь к обработчику Lite Antivirus. Фоновая проверка предупреждает о подозрительном тексте скриптов. Предварительная проверка распространяется только на открытие через действие Lite Antivirus. Прямой запуск из командной строки и запуск из других приложений могут обходить эту проверку.
 
 ### Исправление автозагрузки в 1.1.2
 
@@ -55,8 +59,8 @@ SHA-256 архива `Lite-Antivirus-1.1.2.zip` — `4d7dc05cfd94143939827cafa45
 Для выпуска с Authenticode установите [SignTool из Windows SDK](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) и используйте принадлежащий издателю сертификат подписи кода с закрытым ключом. После сборки выберите сертификат в хранилище по его отпечатку и укажите RFC 3161 сервер издателя сертификата. Шаблон команд для командной строки разработчика после заполнения переменных окружения приведён ниже.
 
 ```bat
-signtool sign /sha1 "%CERT_THUMBPRINT%" /fd SHA256 /tr "%TIMESTAMP_URL%" /td SHA256 "lite antivirus 1.1.2.exe"
-signtool verify /pa /v "lite antivirus 1.1.2.exe"
+signtool sign /sha1 "%CERT_THUMBPRINT%" /fd SHA256 /tr "%TIMESTAMP_URL%" /td SHA256 "lite antivirus 1.1.3.exe"
+signtool verify /pa /v "lite antivirus 1.1.3.exe"
 ```
 
 Пересчитайте контрольную сумму после подписания. Репутация [Microsoft SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) оценивается отдельно.

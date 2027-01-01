@@ -349,7 +349,7 @@ void act(int id){
  if(id==29)updates::tick(true);
  if(id==32&&!admin::running())logEvent(admin::start()?L"Проверка процессов запущена":L"Права не предоставлены");
  if(id==31){
- bool on=explorer::installed();
+ bool on=explorer::active();
  if(ask(on?L"Вернуть обычное открытие BAT и CMD двойным щелчком?":L"Проверять BAT и CMD перед открытием двойным щелчком в Проводнике?\n\nДействие будет работать для вашей учётной записи, даже когда окно закрыто. Перед переносом программы отключите его.")!=IDYES)return;
  if(on)explorer::disable();else explorer::enable();
  batchEnabled=explorer::active();
@@ -426,8 +426,14 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  case WM_TIMER:{
  bool visible=IsWindowVisible(h)&&!IsIconic(h);
  if(w==2){
+ if(visible&&page==1){
+ bool old=batchEnabled;
+ try{batchEnabled=explorer::active();}catch(...){batchEnabled=false;}
+ if(old!=batchEnabled)redraw();
+ }
  if(visible&&(page==0||page==6)){
  static bool prevAdmin=false;bool old=autoStart;
+ try{batchEnabled=explorer::active();}catch(...){batchEnabled=false;}
  try{autoStart=startupActive();}catch(...){autoStart=false;}
  bool active=admin::running();if(old!=autoStart||active!=prevAdmin)redraw();prevAdmin=active;
  }
@@ -486,7 +492,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  if(option==L"--repair-startup"&&sandbox::elevated())return 3;
  if(sandbox::elevated()){error(L"Откройте Lite Antivirus обычным щелчком. Модуль проверки процессов сам запросит права администратора.");return 3;}
  if(option==L"--repair-startup"){
- try{startup::migrate(startup::shortcut(),startup::executable(),true);return 0;}catch(...){return 1;}
+ try{explorer::repair(true);startup::migrate(startup::shortcut(),startup::executable(),true);return 0;}catch(...){return 1;}
  }
  if(option==L"--check-batch"||option==L"--smart-open"){
  if(argc!=3)return 2;
@@ -511,6 +517,9 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  }
  GdiplusStartupInput input;require(GdiplusStartup(&token,&input,nullptr)==Ok);
  if(!budget(700,64))logEvent(L"Windows не применила все ограничения ресурсов");
+ if(option==L"--session"||option==L"--tray-session"||option==L"--recover-session"){
+ try{if(explorer::repair(false))logEvent(L"Исправлен путь проверки BAT/CMD в Проводнике");}catch(...){logEvent(L"Не удалось восстановить проверку BAT/CMD");}
+ }
  batchEnabled=explorer::active();
  icon=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,64,64,0);
  loadDB();

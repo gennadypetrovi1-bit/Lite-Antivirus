@@ -14,6 +14,8 @@ if "%1"=="perf" (
 if "%1"=="test" (
   g++ %CXXFLAGS% cpp\startup_test.cpp -o .build\startup_test.exe %LIBS% || exit /b 1
   .build\startup_test.exe || exit /b 1
+  g++ %CXXFLAGS% -municode cpp\explorer_test.cpp -o .build\explorer_test.exe %LIBS% || exit /b 1
+  .build\explorer_test.exe || exit /b 1
   g++ %CXXFLAGS% cpp\tests.cpp -o .build\unit.exe %LIBS% || exit /b 1
   .build\unit.exe || exit /b 1
   exit /b 0
@@ -21,4 +23,4 @@ if "%1"=="test" (
 g++ %CXXFLAGS% -mwindows -municode cpp\main.cpp -o .build\LiteAntivirus.exe %LIBS% || exit /b 1
 .build\LiteAntivirus.exe --preview
 if errorlevel 1 exit /b 1
-copy /b /y .build\LiteAntivirus.exe "lite antivirus 1.1.2.exe"
+copy /b /y .build\LiteAntivirus.exe "lite antivirus 1.1.3.exe"

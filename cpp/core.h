@@ -237,12 +237,22 @@ inline void inspect(const W&p,bool manual,const std::atomic<bool>* running=nullp
  if(manual)++checked;else ++liveCount;
  W why=mdHit||knownBad(hash)?L"Локальный отпечаток":isScript?scripts::checkBytes(std::move(script)):W{};
  if(why.empty())why=reputation::reason(p);
+ bool alert=false;
  {
- Lock l(guard);forgetReview(p);
+ Lock l(guard);
+ if(isScript&&!manual&&!why.empty()&&!blocked.count(p)){
+ alert=std::none_of(reviews.begin(),reviews.end(),[&](const Match&m){return m.path==p&&m.hash==hash;});
+ if(alert)lastAlert=fs::path(p).filename().wstring()+L" · "+why;
+ }
+ forgetReview(p);
  if(!why.empty()&&!blocked.count(p)){
  if(reviews.size()>=128)reviews.pop_back();
  reviews.push_front({p,hash,why});
  }
+ }
+ if(alert){
+ logEvent(L"Подозрительный скрипт · "+why+L" · "+p);
+ if(window)PostMessageW(window,Suspect,0,0);
  }
  if(!why.empty()){
  if(manual)++suspicious;

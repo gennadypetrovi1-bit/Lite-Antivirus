@@ -1,5 +1,6 @@
 #pragma once
 #include "updates.h"
+#include "startup.h"
 #include <shlwapi.h>
 namespace explorer {
 inline const W verb=L"LiteAntivirusCheck";
@@ -36,6 +37,30 @@ inline void put(const W&path,const W&data){
  require(RegSetKeyValueW(HKEY_CURRENT_USER,path.c_str(),nullptr,REG_SZ,data.c_str(),DWORD((data.size()+1)*2))==ERROR_SUCCESS,L"Не удалось зарегистрировать действие");
 }
 inline void notify(){SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);}
+inline W previousExe(const W&cmd){
+ const W suffix=L"\" --check-batch \"%1\"";
+ if(cmd.size()<=suffix.size()+1||cmd.front()!=L'"'||cmd.compare(cmd.size()-suffix.size(),suffix.size(),suffix))return {};
+ auto old=cmd.substr(1,cmd.size()-1-suffix.size());
+ if(old.find_first_of(L"\"\r\n")!=W::npos||!startup::legacy(old))return {};
+ return old;
+}
+// Only update our own existing default action. Keep Windows' open action intact.
+inline bool repair(bool upgrade){
+ bool changed=false;
+ for(auto&cls:classes){
+ auto k=key(cls),v=k+L"\\"+verb+L"\\command";
+ if(value(HKEY_CURRENT_USER,k)!=verb)continue;
+ auto before=value(HKEY_CURRENT_USER,v);
+ if(before==command())continue;
+ auto old=previousExe(before);
+ if(old.empty()||(!upgrade&&!startup::missing(old)))continue;
+ if(value(HKEY_CURRENT_USER,k)==verb&&value(HKEY_CURRENT_USER,v)==before){
+ put(v,command());changed=true;
+ }
+ }
+ if(changed)notify();
+ return changed;
+}
 inline void disable(){
  for(auto&cls:classes){
  W k=key(cls),v=k+L"\\"+verb;
@@ -52,9 +77,11 @@ inline void disable(){
  notify();
 }
 inline void enable(){
+ repair(true);
  if(active())return;
  for(auto&cls:classes){
  W k=key(cls);auto ext=cls==L"batfile"?L".bat":L".cmd";
+ if(value(HKEY_CURRENT_USER,k)==verb&&value(HKEY_CURRENT_USER,k+L"\\"+verb+L"\\command")==command())continue;
  require(value(HKEY_CLASSES_ROOT,ext)==cls&&value(HKEY_CLASSES_ROOT,cls+L"\\shell").empty()&&
  value(HKEY_CLASSES_ROOT,cls+L"\\shell\\"+verb+L"\\command").empty()&&
  resolved(ext,L"open")==L"\"%1\" %*",L"Нестандартные ассоциации BAT/CMD. Настройки не изменены");
@@ -88,7 +115,7 @@ inline int checkAndOpen(const W&path){
  auto held=examine(path);
  const W title=L"Lite Antivirus · Проверка сценария";
  if(MessageBoxW(nullptr,(L"Явных признаков угрозы не найдено.\n\n"+path+L"\n\nЗапустить только если доверяете источнику?").c_str(),
- title.c_str(),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND)!=IDYES)return 0;
+ title.c_str(),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND|MB_TOPMOST)!=IDYES)return 0;
  auto ext=fs::path(path).extension().wstring();
  require(resolved(ext.c_str(),L"open")==L"\"%1\" %*",L"Обработчик Windows изменился");
  require(!_wcsicmp(vault::show(vault::real(held->h)).c_str(),path.c_str()),L"Путь изменился");
@@ -101,7 +128,7 @@ inline int checkAndOpen(const W&path){
  if(info.hProcess){WaitForSingleObject(info.hProcess,INFINITE);CloseHandle(info.hProcess);}
  return 0;
  }catch(W why){
- MessageBoxW(nullptr,(why+L"\n\n"+path).c_str(),L"Lite Antivirus · Запуск заблокирован",MB_OK|MB_ICONSTOP|MB_SETFOREGROUND);
+ MessageBoxW(nullptr,(why+L"\n\n"+path).c_str(),L"Lite Antivirus · Запуск заблокирован",MB_OK|MB_ICONSTOP|MB_SETFOREGROUND|MB_TOPMOST);
  return 1;}
 }
 }

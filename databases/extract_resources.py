@@ -10,9 +10,9 @@ def main():
         raise SystemExit("Pass the installed lite antivirus 1.0.exe path")
     path = Path(sys.argv[1]).resolve(strict=True)
     root = Path(__file__).resolve().parents[1]
-    expected = "bf239ddf68744ddc33bf16687c5e7caffdc8430fb17c451d89043d5d19c5124a"
+    expected = "3d38fae2776c8cd5d1b4b0453ce61239f70c525e5970fdb1f3f98ec339a4a85e"
     if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-        raise SystemExit("Unexpected file. Use the original signed Lite Antivirus 1.1.2 executable.")
+        raise SystemExit("Unexpected file. Use the original signed Lite Antivirus 1.1.3 executable.")
     k = c.WinDLL("kernel32", use_last_error=True)
     ptr = c.c_void_p
     def function(name, result, *args):
