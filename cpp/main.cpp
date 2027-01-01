@@ -113,13 +113,22 @@ template<typename F>void run(F job){
  logEvent(msg);PostMessageW(window,WM_APP+4,0,0);
  });}catch(...){busy=false;if(watchdog::state)watchdog::state->writing=0;throw;}redraw();
 }
+void runStrict(strict::Action action){
+ if(busy)return;
+ strict::state=1;
+ {Lock l(guard);taskStatus.clear();}
+ try{run([action]()->W{
+ try{return strict::perform(action);}catch(...){strict::state=-1;throw;}
+ });}catch(...){strict::state=-1;throw;}
+}
 void isolate(W p,W hash){
  if(p.empty())return;
  if(ask(L"Убрать файл в карантин?\n\n"+p+L"\n\nПрограмма может перестать работать. Оригинал будет удалён после проверки копии. Через 15 минут копия удалится навсегда. Если приложение закрыто, удаление произойдёт при следующем запуске.",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return;
  go(3);
  run([p,hash]{
  release(p);
- try{vault::isolate(p,hash);}catch(...){if(knownBad(hash))requestReview(p,hash);throw;}
+ try{vault::isolate(p,hash);}catch(...){if(guardableScript(p)){try{inspect(p,false);}catch(...){}}
+ else if(knownBad(hash))requestReview(p,hash);throw;}
  Lock l(guard);forgetReview(p);matches.erase(std::remove_if(matches.begin(),matches.end(),[&](const Match&m){return m.path==p;}),matches.end());
  return W(L"Файл помещён в карантин");});
 }
@@ -146,7 +155,7 @@ void manualVault(){
  size_t ok=0;
  for(auto&p:paths){
  try{
- if(locked(p))throw W(L"Заблокирован. Используйте «Разбор файлов»");
+ if(locked(p)||scriptHeld(p))throw W(L"Заблокирован. Используйте «Разбор файлов»");
  vault::isolate(p,L"");++ok;Lock l(guard);forgetReview(p);
  }catch(W err){logEvent(err+L" · "+p);}catch(...){logEvent(L"Ошибка карантина · "+p);}
  }
@@ -269,7 +278,16 @@ void act(int id){
  if(id==9){toggle();return;}
  if(id==34){cleanup::cancelSearch=true;redraw();return;}
  if(busy&&id>6&&id!=10&&id!=14&&id!=15)return;
- if(id>=0&&id<7){go(id);return;}
+ if(id>=0&&id<7){go(id);if(id==1&&!busy&&strict::state!=1)runStrict(strict::Check);return;}
+ if(page==1&&id==51){runStrict(strict::Check);return;}
+ if(page==1&&id==50){
+ int mode=strict::state.load();
+ if(mode!=20&&!strict::owned(mode))return;
+ bool enable=mode==20;
+ if(ask(enable?L"Включить строгий режим для всех пользователей?\n\nWindows запретит неизвестные BAT, CMD и VBS, включая скрипты установки и входа. Для разрешения отдельных файлов нужен администратор.\n\nСлужба AppIDSvc останется в автозапуске после отключения. Выключите режим перед удалением программы.":L"Выключить строгий режим для всех пользователей?\n\nВсе правила и разрешения Lite Antivirus для сценариев будут сняты. Служба AppIDSvc останется в автозапуске.",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES)
+ runStrict(enable?strict::Enable:strict::Disable);
+ return;
+ }
  if(id==10){go(7);return;}
  if(id>=11&&id<=13){startScan(id);return;}
  if(id==14){if(gaming){setGame(2);paused=false;}else paused=!paused;}
@@ -317,8 +335,9 @@ void act(int id){
  }
  if(id==21)isolate(m.path,m.hash);
  if(review&&id==22)runIsolated(m.path,m.hash);
- if(review&&id==48&&ask(L"Оставить файл на месте и убрать из списка до следующей проверки?\n\n"+m.path+L"\n\nФайл не запустится. Онлайн-проверка и защита останутся включены.")==IDYES){
- {Lock l(guard);reviews.erase(std::remove_if(reviews.begin(),reviews.end(),[&](auto&v){return v.path==m.path&&v.hash==m.hash;}),reviews.end());}
+ if(review&&id==48&&ask(W(scriptHeld(m.path)?L"Снять блокировку чтения? Скрипт сможет выполняться через командную строку.\n\n":L"Оставить файл на месте и убрать из списка до следующей проверки?\n\n")+m.path+L"\n\nФайл не запустится. Онлайн-проверка и защита останутся включены.")==IDYES){
+ {Lock l(guard);auto it=scriptHolds.find(m.path);if(it!=scriptHolds.end()&&it->second.hash==m.hash)scriptHolds.erase(it);
+ reviews.erase(std::remove_if(reviews.begin(),reviews.end(),[&](auto&v){return v.path==m.path&&v.hash==m.hash;}),reviews.end());}
  logEvent(L"Оставлен до новой проверки · "+m.path);redraw();
  }
  }
@@ -348,6 +367,12 @@ void act(int id){
  }
  if(id==29)updates::tick(true);
  if(id==32&&!admin::running())logEvent(admin::start()?L"Проверка процессов запущена":L"Права не предоставлены");
+ if(id==49){
+ bool on=explorer::vbOwned();
+ if(ask(on?L"Снять проверку VBS при двойном щелчке в Проводнике?":L"Проверять VBS до открытия двойным щелчком в Проводнике? Это изменит действие для текущего пользователя. Прямой запуск из других программ не перехватывается.")!=IDYES)return;
+ if(on)explorer::disableVB();else explorer::enableVB();
+ vbEnabled=explorer::vbActive();logEvent(vbEnabled?L"Проверка VBS в Проводнике включена":L"Проверка VBS отключена");redraw();return;
+ }
  if(id==31){
  bool on=explorer::active();
  if(ask(on?L"Вернуть обычное открытие BAT и CMD двойным щелчком?":L"Проверять BAT и CMD перед открытием двойным щелчком в Проводнике?\n\nДействие будет работать для вашей учётной записи, даже когда окно закрыто. Перед переносом программы отключите его.")!=IDYES)return;
@@ -427,9 +452,11 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  bool visible=IsWindowVisible(h)&&!IsIconic(h);
  if(w==2){
  if(visible&&page==1){
- bool old=batchEnabled;
+ if(!busy&&(strict::state==0||(strict::state==22&&GetTickCount64()-strict::checkedAt.load()>120000)))runStrict(strict::Check);
+ bool old=batchEnabled,oldVB=vbEnabled;
+ try{vbEnabled=explorer::vbActive();}catch(...){vbEnabled=false;}
  try{batchEnabled=explorer::active();}catch(...){batchEnabled=false;}
- if(old!=batchEnabled)redraw();
+ if(old!=batchEnabled||oldVB!=vbEnabled)redraw();
  }
  if(visible&&(page==0||page==6)){
  static bool prevAdmin=false;bool old=autoStart;
@@ -494,6 +521,19 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  if(option==L"--repair-startup"){
  try{explorer::repair(true);startup::migrate(startup::shortcut(),startup::executable(),true);return 0;}catch(...){return 1;}
  }
+ if(option==L"--audit-script"){
+ try{
+ if(argc!=3||fileArg.empty())return 2;
+ auto local=known(FOLDERID_LocalAppData);require(!local.empty());
+ home=fs::path(local)/L"LiteAntivirus";loadDB();updates::init();
+ auto held=explorer::examine(fs::absolute(fileArg).lexically_normal().wstring());
+ return held?0:1;
+ }catch(...){return 1;}
+ }
+ if(option==L"--check-script"){
+ if(argc!=3||fileArg.empty())return 2;
+ fileArg=fs::absolute(fileArg).lexically_normal().wstring();option=L"--check-batch";
+ }
  if(option==L"--check-batch"||option==L"--smart-open"){
  if(argc!=3)return 2;
  auto local=known(FOLDERID_LocalAppData);require(!local.empty());
@@ -504,7 +544,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  if(option==L"--enable-explorer"||option==L"--disable-explorer"){
  try{
  if(option==L"--enable-explorer"){explorer::enable();return explorer::active()?0:3;}
- explorer::disable();return explorer::installed()?3:0;
+ explorer::disableVB();explorer::disable();return explorer::installed()?3:0;
  }catch(...){return 4;}
  }
  if(option==L"--enable-smart"){smart::install(true);return smart::installed()?0:1;}
@@ -520,6 +560,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  if(option==L"--session"||option==L"--tray-session"||option==L"--recover-session"){
  try{if(explorer::repair(false))logEvent(L"Исправлен путь проверки BAT/CMD в Проводнике");}catch(...){logEvent(L"Не удалось восстановить проверку BAT/CMD");}
  }
+ try{vbEnabled=explorer::vbActive();}catch(...){vbEnabled=false;}
  batchEnabled=explorer::active();
  icon=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,64,64,0);
  loadDB();
@@ -544,6 +585,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR args,int){
  gameMode=setting(L"GameMode",0)%3;gameTick();downloads::automatic=setting(L"CloudDownloads",1)!=0;
  sysguard::mute=setting(L"MuteDefender",0)!=0;sysguard::confirm=setting(L"ConfirmShutdown",1)!=0;
  updates::hourly=setting(L"HourlyUpdates",1)==1;
+ preventScriptRun=true;
  reviewHash=[](const W&p,const W&hash){if(monitor::enabled)downloads::enqueue(p,hash);};
  refreshVault();expire();updates::init();if(!gaming)updates::tick();if(watchdog::state->watch)monitor::start();SetTimer(window,1,1000,nullptr);
  if(option!=L"--tray-session"){

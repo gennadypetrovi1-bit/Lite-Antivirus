@@ -12,8 +12,9 @@ keys.new
 .env.*
 *.lq3
 *.pending
-
 /databases/*.bin
+/databases/*.txt
+!/databases/LICENSE-SD.txt
 /hash-iocs.txt
 *.cer
 *.zip

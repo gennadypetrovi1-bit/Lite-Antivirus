@@ -7,8 +7,71 @@ inline bool supported(const W&p){
  static const std::set<W> types={L".bat",L".cmd",L".vbs",L".vbe",L".vps",L".ps1",L".js",L".wsf",L".hta"};
  return types.count(e);
 }
+// Input is lower-case ASCII. Parse statements outside quoted strings and comments.
+inline bool repeatedDialog(const std::string& text){
+ if(text.find("inputbox")==std::string::npos&&text.find("msgbox")==std::string::npos)return false;
+ struct Loop{bool conditional=false,dialog=false,exit=false;std::string variable;};
+ std::vector<Loop> loops;
+ std::string stmt;
+ auto word=[](char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_';};
+ auto statement=[&](){
+ while(!stmt.empty()&&stmt.back()==' ')stmt.pop_back();
+ if(stmt.empty()||stmt=="rem"||stmt.rfind("rem ",0)==0)return false;
+ if(stmt=="do"||stmt.rfind("do ",0)==0||stmt.rfind("while ",0)==0){
+ if(loops.size()<128)loops.push_back({stmt!="do"});
+ }
+ if(loops.empty())return false;
+ auto&loop=loops.back();
+ if(stmt=="loop"||stmt.rfind("loop ",0)==0||stmt=="wend"){
+ bool repeats=!loop.conditional&&stmt=="loop";
+ if(!loop.variable.empty()){
+ auto start=stmt.find(loop.variable,stmt.rfind("loop until ",0)==0?11:stmt.rfind("loop while ",0)==0?11:0);
+ if(start!=std::string::npos&&(start==0||!word(stmt[start-1]))&&
+ (start+loop.variable.size()==stmt.size()||!word(stmt[start+loop.variable.size()]))&&
+ stmt.find('#')!=std::string::npos&&stmt.find('=')!=std::string::npos)repeats=true;
+ }
+ bool hit=loop.dialog&&!loop.exit&&repeats;loops.pop_back();return hit;
+ }
+ if(stmt.find("exit do")!=std::string::npos||stmt.find("wscript.quit")!=std::string::npos)loop.exit=true;
+ for(auto name:{"inputbox","msgbox"}){
+ auto pos=stmt.find(name);
+ if(pos==std::string::npos||(pos&&word(stmt[pos-1])))continue;
+ auto end=pos+strlen(name);if(end<stmt.size()&&word(stmt[end]))continue;
+ loop.dialog=true;
+ auto eq=stmt.rfind('=',pos);
+ if(eq!=std::string::npos){
+ auto last=stmt.find_last_not_of(' ',eq?eq-1:0);
+ if(last!=std::string::npos){
+ auto first=last+1;while(first&&word(stmt[first-1]))--first;
+ loop.variable=stmt.substr(first,last+1-first);
+ }
+ }
+ }
+ return false;
+ };
+ bool quote=false,comment=false;
+ for(size_t i=0;i<=text.size();++i){
+ char c=i==text.size()?'\n':text[i];
+ if(c=='\r'||c=='\n'||(!quote&&!comment&&c==':')){
+ if(!stmt.empty()&&stmt.back()=='\\')stmt.pop_back();
+ if(statement())return true;
+ stmt.clear();quote=comment=false;continue;
+ }
+ if(comment)continue;
+ if(c=='"'){
+ if(quote&&i+1<text.size()&&text[i+1]=='"'){++i;continue;}
+ quote=!quote;if(quote)stmt+=(i+1<text.size()&&text[i+1]=='"')?'~':'#';continue;
+ }
+ if(quote)continue;
+ if(c=='\''){comment=true;continue;}
+ if(c==' '||c=='\t'){if(!stmt.empty()&&stmt.back()!=' ')stmt+=' ';continue;}
+ stmt+=c;
+ }
+ return false;
+}
 inline W analyze(std::string text){
  for(auto&c:text)if(c>='A'&&c<='Z')c+='a'-'A';
+ if(repeatedDialog(text))return L"повторяющееся окно ввода или сообщения в цикле";
  std::istringstream lines(text);std::string line;
  unsigned launches=0;bool loop=false,shell=false,self=false,download=false,eval=false;
  std::set<std::string>labels,jumps;

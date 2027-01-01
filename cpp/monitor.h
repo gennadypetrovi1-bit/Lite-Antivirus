@@ -100,11 +100,20 @@ inline void worker(){
  try{
  W hash;bool download=downloads::candidate(p);
  inspect(p,false,&enabled,download?&hash:nullptr);
+ if(preventScriptRun&&guardableScript(p)){
+ bool retry=false;
+ {Lock l(guard);retry=!scriptHolds.count(p)&&scriptHolds.size()<128&&!blocked.count(p)&&
+ std::any_of(reviews.begin(),reviews.end(),[&](const Match&m){return m.path==p;});}
+ if(retry&&retries.size()<2048&&++retries[p]<=5){
+ Lock l(mux);if(queue.size()<2048)queue.emplace(p,GetTickCount64()+1000);else ++liveSkipped;
+ continue;
+ }
+ }
  retries.erase(p);
  if(download&&enabled)downloads::enqueue(p,hash);
  }catch(...){
  if(enabled&&!stopping){
- unsigned limit=defense::lower(fs::path(p).extension().wstring())==L".exe"?60:1;
+ unsigned limit=defense::lower(fs::path(p).extension().wstring())==L".exe"?60:guardableScript(p)?5:1;
  if(retries.size()<2048&&++retries[p]<=limit){Lock l(mux);if(queue.size()<2048)queue.emplace(p,GetTickCount64()+2000);else ++liveSkipped;}
  else{retries.erase(p);++liveSkipped;logEvent(L"Файл недоступен · "+p);}
  }

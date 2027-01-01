@@ -1,10 +1,10 @@
-#define AppExe "lite antivirus 1.1.3.exe"
+#define AppExe "lite antivirus 1.1.7.exe"
 [Setup]
 AppId={{1F29C050-86EF-41CF-B0F1-52D12E19B33A}
 AppName=Lite Antivirus
-AppVersion=1.1.3
+AppVersion=1.1.7
 AppPublisher=Lite Antivirus
-VersionInfoVersion=1.1.3.0
+VersionInfoVersion=1.1.7.0
 DefaultDirName={localappdata}\Programs\Lite Antivirus
 DefaultGroupName=Lite Antivirus
 DisableProgramGroupPage=yes
@@ -17,7 +17,7 @@ DisableWelcomePage=no
 SetupIconFile=cpp\lite.ico
 UninstallDisplayIcon={app}\lite antivirus 1.0.exe
 OutputDir=.
-OutputBaseFilename=Lite Antivirus Setup 1.1.3
+OutputBaseFilename=Lite Antivirus Setup 1.1.7
 Compression=lzma/fast
 SolidCompression=yes
 CloseApplications=no
@@ -25,11 +25,13 @@ RestartApplications=no
 [Languages]
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 [Messages]
-ru.WelcomeLabel2=Будут установлены Lite Antivirus 1.1.3 и файлы расширения для Firefox.%n%nЕсли антивирус уже работает, завершите его через меню значка в трее. Программа устанавливается только для текущего пользователя.%n%nЭто тестовая сборка с локальной подписью. Настройки защиты Windows не изменяются.
+ru.WelcomeLabel2=Будут установлены Lite Antivirus 1.1.7 и файлы расширения для Firefox.%n%nЕсли антивирус уже работает, завершите его через меню значка в трее. Программа устанавливается только для текущего пользователя.%n%nЭто тестовая сборка с локальной подписью. Настройки защиты Windows не изменяются.
 ru.FinishedLabel=Установка завершена. Расширение нужно подключить в Firefox отдельно.%n%nОткройте about:debugging#/runtime/this-firefox, нажмите «Загрузить временное дополнение» и выберите manifest.json в папке browser. До подписания Mozilla расширение действует до перезапуска Firefox.
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; Flags: unchecked
 [Files]
+Source: "ScriptGuard.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "UPDATE-1.1.7.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppExe}"; DestDir: "{app}"; DestName: "lite antivirus 1.0.exe"; Flags: ignoreversion
 Source: "browser\manifest.json"; DestDir: "{app}\browser"; Flags: ignoreversion
 Source: "browser\background.js"; DestDir: "{app}\browser"; Flags: ignoreversion

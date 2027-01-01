@@ -42,6 +42,12 @@ inline void apply(const Job&j,const Report&r,const std::atomic<bool>&enabled){
  const auto& other=cache[1-j.service];
  auto verdict=other.find(j.hash);
  if(r.until<=now||verdict==other.end()||!verdict->second.alert||verdict->second.until<=now)return;
+ std::shared_ptr<File> guarded;
+ {Lock l(guard);auto it=scriptHolds.find(j.path);
+ if(it!=scriptHolds.end()&&it->second.hash==j.hash){
+ guarded=it->second.handle;scriptHolds.erase(it);
+ }}
+ if(guarded){holdMatch(j.path,j.hash,L"Kaspersky Red и VirusTotal (3+)",guarded);return;}
  // Never act on a different file which replaced the download during the request.
  try{
  auto file=std::make_shared<File>(CreateFileW(j.path.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));

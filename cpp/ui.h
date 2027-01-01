@@ -4,6 +4,7 @@
 #include "admin.h"
 #include "updates.h"
 #include "system_guard.h"
+#include "strict.h"
 namespace ui{
 inline int gameMode=0;
 inline W gameLabel(){return gameMode==0?(gaming?L"Игра: авто (вкл.)":L"Игра: авто"):gameMode==1?L"Игра: вкл.":L"Игра: выкл.";}
@@ -29,7 +30,7 @@ inline W missingSettings(bool startup,bool elevated,bool hourly){
  if(*label){if(!result.empty())result+=L", ";result+=label;}
  return result;
 }
-inline bool batchEnabled=false;
+inline bool batchEnabled=false,vbEnabled=false;
 inline HWND edits[2]{};
 inline HICON icon;
 inline std::vector<vault::Item> items;
@@ -115,26 +116,26 @@ struct Painter{
  text(L"F11",x+w-87,y,43,40,13,muted,false,2);
  y+=64;
  W last,status;std::deque<Match> found;std::deque<W> lines;
- int confirmed,total;
+ int confirmed,total,heldCount;
  {Lock l(guard);
  if(page==0||page==2)last=lastResult;
  status=taskStatus;
- confirmed=int(matches.size());total=confirmed+int(reviews.size());
+ heldCount=int(scriptHolds.size());confirmed=int(matches.size());total=confirmed+int(reviews.size());
  if(page==7){found=matches;found.insert(found.end(),reviews.begin(),reviews.end());}
  if(page==5)lines=events;
  }
- int n=watchers.load();bool warn=confirmed>0||n<7;
- W state=confirmed>0?L"Проверьте угрозы":!n?L"Наблюдение выключено":n<7?L"Часть папок недоступна":L"Наблюдение включено";
+ int n=watchers.load();bool warn=confirmed>0||heldCount>0||n<7;
+ W state=confirmed>0?L"Проверьте угрозы":heldCount?L"Сценарии заблокированы":!n?L"Наблюдение выключено":n<7?L"Часть папок недоступна":L"Наблюдение включено";
  W info=L"Папок под наблюдением: "+number(n)+L" из 7";
  if(page==0){
  W missing=missingSettings(autoStart,admin::running(),updates::hourly);
  bool setup=!missing.empty();
  warn=warn||setup;
  box(x,y,w,194,warn?0xFFFFE6E9:0xFFDBF5EE,18);
- text(setup&&confirmed==0?L"Настройка не завершена":state,x+25,y+13,w-202,43,24,warn?0xFFB91C30:ink,true);
- text(confirmed==0?(setup?state:W(L"Контроль настроек активен")):L"Откройте список и проверьте файлы",x+26,y+54,w-210,27,15,muted);
+ text(setup&&confirmed==0&&!heldCount?L"Настройка не завершена":state,x+25,y+13,w-202,43,24,warn?0xFFB91C30:ink,true);
+ text(heldCount?L"Заблокировано сценариев: "+number(heldCount):confirmed==0?(setup?state:W(L"Контроль настроек активен")):L"Откройте список и проверьте файлы",x+26,y+54,w-210,27,15,muted);
  text(setup?L"Нужно: "+missing:info,x+26,y+82,w-189,28,14,setup?0xFFB91C30:muted);
- button(confirmed==0?1:10,confirmed==0?L"Управление":L"Посмотреть",x+26,y+128,145);
+ button(confirmed==0&&!heldCount?1:10,confirmed==0&&!heldCount?L"Управление":L"Посмотреть",x+26,y+128,145);
  if(setup)button(6,L"Настроить",x+185,y+128,140,false);
  badge(x+w-108,y+97,warn?0xFFBA142B:accent,warn);
  float card=(w-28)/3;
@@ -153,17 +154,23 @@ struct Painter{
  box(x,y,w,107,white);text(state,x+20,y+11,w-195,38,21,ink,true);
  text(info,x+20,y+50,w-185,28,15,muted);
  button(16,monitor::enabled?L"Остановить":L"Включить",x+w-163,y+31,143,!monitor::enabled);
- text(L"Загрузки, документы, изображения, оба рабочих стола и обе автозагрузки",x,y+112,w,29,15,ink,true);
- text(L"После записи: "+number(liveCount)+L" проверено, "+number(liveSkipped)+L" пропущено. События — в журнале.",x,y+143,w,27,14,muted);
+ int mode=strict::state.load();
+ box(x,y+114,w,61,white);
+ text(L"Строгий режим · BAT, CMD, VBS",x+13,y+117,w-306,25,15,ink,true);
+ text(strict::label(mode),x+13,y+141,w-303,27,13,mode==22?accent:mode==23||mode==25?0xFFBA142B:muted,false);
+ if(mode!=1)button(51,L"Проверить",x+w-280,y+123,125,false);
+ if(mode==20||strict::owned(mode))button(50,mode==20?L"Включить":L"Выключить",x+w-145,y+123,133,mode==20);
  button(27,sandbox::active?L"Остановить процесс":L"Изолировать EXE / SFX",x,y+181,237);
  button(10,L"Разбор: "+number(total),x+249,y+181,149,false);
  button(35,L"Меню EXE",x+410,y+181,149,false);
  size_t count;W dest,alarm;{Lock l(defense::mutex);count=defense::shields.size();dest=defense::folder;alarm=defense::alert;}
  text(count?L"Только чтение: "+number(count)+L"   ·   "+dest:L"Защита от шифрования документов",x,y+235,w,28,16,ink,true);
  button(28,count?L"Разрешить запись":L"Защитить папку",x,y+273,180,false);
- button(31,batchEnabled?L"Проводник: BAT/CMD включено":L"Проводник: включить BAT/CMD",x+194,y+273,275,!batchEnabled);
+ button(31,batchEnabled?L"BAT/CMD: вкл.":L"Вкл. BAT/CMD",x+190,y+273,149,!batchEnabled);
+ button(49,vbEnabled?L"VBS: вкл.":L"Вкл. VBS",x+348,y+273,122,!vbEnabled);
  button(36,L"Ярлык EXE",x+481,y+273,126,false);
  text(sandbox::active?L"AppContainer · CPU до 5% · 64 МиБ · до 2 минут":busy?L"Проверяем…":status.empty()?alarm:status,x,y+323,w,40,14,muted);
+ text(L"Наблюдение за 7 папками · проверено "+number(liveCount)+L" · пропущено "+number(liveSkipped),x,y+364,w,24,13,muted);
  }else if(page==2){
  if(scanning){
  box(x,y,w,213,white);text(gaming?L"Пауза · игровой режим":paused?L"На паузе":L"Проверка файлов",x+22,y+17,w-40,41,21,ink,true);
@@ -187,13 +194,13 @@ struct Painter{
  text(fs::path(p).filename().wstring(),x+20,y+12,w-164,35,18,ink,true);
  text(number(selection+1)+L" из "+number(count),x+w-140,y+13,120,31,14,muted,false,2);
  text(p,x+20,y+52,w-40,29,14,muted);
- text(q?timeLeft(items[selection].until):!found[selection].reason.empty()?(locked(p)?L"Заблокирован · ":L"Не подтверждено · ")+found[selection].reason:(locked(p)?L"Угроза · доступ заблокирован":L"Угроза · доступ не заблокирован"),x+20,y+83,w-40,27,15,q?red:accent,true);
+ text(q?timeLeft(items[selection].until):!found[selection].reason.empty()?(scriptHeld(p)?L"Чтение заблокировано · ":locked(p)?L"Заблокирован · ":L"Не подтверждено · ")+found[selection].reason:(locked(p)?L"Угроза · доступ заблокирован":L"Угроза · доступ не заблокирован"),x+20,y+83,w-40,27,15,q?red:accent,true);
  bool exe=defense::lower(fs::path(p).extension().wstring())==L".exe";
  if(q){button(19,L"Восстановить",x+20,y+124,150);button(20,L"Удалить",x+182,y+124,165,false);}
  else{
  button(21,L"В карантин",x+14,y+124,118);
  if(reviewing&&exe)button(22,L"Запустить в изоляции",x+140,y+124,194,false);
- if(reviewing)button(48,L"Разрешить",x+(exe?342:140),y+124,115,false);
+ if(reviewing)button(48,scriptHeld(p)?L"Снять блокировку":L"Разрешить",x+(exe?342:140),y+124,exe?115:178,false);
  }
  if(count>1){button(17,L"‹",x+w-123,y+124,46,false);button(18,L"›",x+w-65,y+124,46,false);}
  }else{

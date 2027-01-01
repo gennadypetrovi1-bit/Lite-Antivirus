@@ -96,9 +96,48 @@ inline void enable(){
  notify();require(active(),L"Windows не выбрала проверку по умолчанию");
  }catch(...){disable();throw;}
 }
+inline const W vbKey=key(L"VBSFile"),vbAction=vbKey+L"\\"+verb;
+inline bool vbOpen(){
+ wchar_t sys[MAX_PATH]{};auto n=GetSystemDirectoryW(sys,MAX_PATH);
+ if(!n||n>=MAX_PATH)return false;
+ W normal=W(L"\"")+sys+L"\\WScript.exe\" \"%1\" %*";
+ return !_wcsicmp(resolved(L".vbs",L"open").c_str(),normal.c_str());
+}
+inline bool vbOwned(){
+ return value(HKEY_CURRENT_USER,vbAction+L"\\command")==command();
+}
+inline bool vbActive(){
+ return vbOwned()&&value(HKEY_CURRENT_USER,vbKey)==verb&&resolved(L".vbs")==command();
+}
+inline void disableVB(){
+ if(!vbOwned())return;
+ if(value(HKEY_CURRENT_USER,vbKey)==verb)
+ require(RegDeleteKeyValueW(HKEY_CURRENT_USER,vbKey.c_str(),nullptr)==ERROR_SUCCESS);
+ auto cmd=vbAction+L"\\command";
+ RegDeleteKeyValueW(HKEY_CURRENT_USER,cmd.c_str(),nullptr);
+ RegDeleteKeyW(HKEY_CURRENT_USER,cmd.c_str());
+ RegDeleteKeyValueW(HKEY_CURRENT_USER,vbAction.c_str(),nullptr);
+ RegDeleteKeyW(HKEY_CURRENT_USER,vbAction.c_str());
+ notify();
+}
+inline void enableVB(){
+ if(vbActive())return;
+ require(vbOpen()&&value(HKEY_CURRENT_USER,vbKey).empty()&&
+ !_wcsicmp(value(HKEY_CLASSES_ROOT,L".vbs").c_str(),L"VBSFile")&&
+ !_wcsicmp(value(HKEY_CLASSES_ROOT,L"VBSFile\\shell").c_str(),L"open")&&
+ resolved(L".vbs")==resolved(L".vbs",L"open")&&
+ value(HKEY_CLASSES_ROOT,L"VBSFile\\shell\\"+verb+L"\\command").empty(),
+ L"Нестандартное действие VBS. Настройки не изменены.");
+ try{
+ put(vbAction+L"\\command",command());
+ put(vbAction,L"Проверить и открыть в Lite Antivirus");
+ put(vbKey,verb);notify();
+ require(vbActive(),L"Windows не выбрала проверку VBS. Настройки возвращены.");
+ }catch(...){disableVB();throw;}
+}
 inline std::shared_ptr<File> examine(const W&path){
  auto ext=fs::path(path).extension().wstring();
- require(!_wcsicmp(ext.c_str(),L".bat")||!_wcsicmp(ext.c_str(),L".cmd"),L"Нужен файл BAT или CMD");
+ require(!_wcsicmp(ext.c_str(),L".bat")||!_wcsicmp(ext.c_str(),L".cmd")||!_wcsicmp(ext.c_str(),L".vbs"),L"Нужен файл BAT, CMD или VBS");
  require(path.size()>3&&path[1]==L':'&&path[2]==L'\\'&&path.find_first_of(L":\"%!\r\n",2)==W::npos&&GetDriveTypeW(path.substr(0,3).c_str())==DRIVE_FIXED,L"Небезопасный путь или диск");
  auto f=std::make_shared<File>(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
  require(f->size()<=512*1024,L"Скрипт больше 512 КиБ. Полная проверка невозможна");
@@ -117,7 +156,7 @@ inline int checkAndOpen(const W&path){
  if(MessageBoxW(nullptr,(L"Явных признаков угрозы не найдено.\n\n"+path+L"\n\nЗапустить только если доверяете источнику?").c_str(),
  title.c_str(),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND|MB_TOPMOST)!=IDYES)return 0;
  auto ext=fs::path(path).extension().wstring();
- require(resolved(ext.c_str(),L"open")==L"\"%1\" %*",L"Обработчик Windows изменился");
+ require(!_wcsicmp(ext.c_str(),L".vbs")?vbOpen():resolved(ext.c_str(),L"open")==L"\"%1\" %*",L"Обработчик Windows изменился");
  require(!_wcsicmp(vault::show(vault::real(held->h)).c_str(),path.c_str()),L"Путь изменился");
  // Keep the original file locked against writes for the lifetime of the shell process.
  auto dir=fs::path(path).parent_path().wstring();

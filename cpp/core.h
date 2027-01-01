@@ -135,7 +135,11 @@ inline size_t dbSize(){Lock l(dbMutex);size_t n=signatures.size()+packedCount+md
 inline std::map<W,std::shared_ptr<File>> blocked;
 inline std::map<W,ULONGLONG> recheckAt;
 inline bool locked(const W&p){Lock l(guard);return blocked.count(p);}
-inline void release(const W&p){Lock l(guard);blocked.erase(p);}
+struct ScriptHold { W hash;std::shared_ptr<File> handle; };
+inline std::map<W,ScriptHold> scriptHolds;
+inline std::atomic<bool> preventScriptRun=false;
+inline bool scriptHeld(const W&p){Lock l(guard);return scriptHolds.count(p);}
+inline void release(const W&p){Lock l(guard);blocked.erase(p);scriptHolds.erase(p);}
 struct Match{W path,hash,reason;};
 inline std::atomic<u64> suspicious=0;
 inline constexpr UINT Suspect=WM_APP+7;
@@ -228,7 +232,19 @@ inline std::vector<W> takeDue(ULONGLONG t){
  }
  return due;
 }
+inline bool guardableScript(const W&p){
+ auto ext=fs::path(p).extension().wstring();
+ return !_wcsicmp(ext.c_str(),L".bat")||!_wcsicmp(ext.c_str(),L".cmd")||!_wcsicmp(ext.c_str(),L".vbs");
+}
+inline std::shared_ptr<File> holdScript(const W&p,const W&hash){
+ if(p.size()<4||p[1]!=L':'||GetDriveTypeW(p.substr(0,3).c_str())!=DRIVE_FIXED)return {};
+ auto f=std::make_shared<File>(CreateFileW(p.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,
+ FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
+ require(digestFile(*f)==hash,L"Сценарий изменился");
+ return f;
+}
 inline void inspect(const W&p,bool manual,const std::atomic<bool>* running=nullptr,W* completed=nullptr){
+ if(scriptHeld(p)){if(manual){++checked;++suspicious;}return;}
  if(locked(p)){if(manual){++checked;++hits;}return;}
  bool mdHit=false;
  bool isScript=scripts::supported(p);std::string script;
@@ -237,21 +253,33 @@ inline void inspect(const W&p,bool manual,const std::atomic<bool>* running=nullp
  if(manual)++checked;else ++liveCount;
  W why=mdHit||knownBad(hash)?L"Локальный отпечаток":isScript?scripts::checkBytes(std::move(script)):W{};
  if(why.empty())why=reputation::reason(p);
- bool alert=false;
+ bool alert=false,secured=false;
+ bool prevent=preventScriptRun&&isScript&&!why.empty()&&guardableScript(p);
+ std::shared_ptr<File> held;
+ if(prevent)try{held=holdScript(p,hash);}catch(...){}
+
  {
  Lock l(guard);
+ if(scriptHolds.count(p))return;
  if(isScript&&!manual&&!why.empty()&&!blocked.count(p)){
  alert=std::none_of(reviews.begin(),reviews.end(),[&](const Match&m){return m.path==p&&m.hash==hash;});
  if(alert)lastAlert=fs::path(p).filename().wstring()+L" · "+why;
  }
  forgetReview(p);
  if(!why.empty()&&!blocked.count(p)){
- if(reviews.size()>=128)reviews.pop_back();
+ if(held&&preventScriptRun&&scriptHolds.size()<128&&!stopping){
+ scriptHolds.emplace(p,ScriptHold{hash,std::move(held)});secured=true;
+ }
+ if(reviews.size()>=128){
+ auto evict=std::find_if(reviews.rbegin(),reviews.rend(),[](const Match&m){return !scriptHolds.count(m.path);});
+ if(evict!=reviews.rend())reviews.erase(std::prev(evict.base()));
+ }
  reviews.push_front({p,hash,why});
  }
  }
+ if(prevent)logEvent(W(secured?L"Чтение сценария заблокировано · ":L"Сценарий не удалось заблокировать · ")+p);
  if(alert){
- logEvent(L"Подозрительный скрипт · "+why+L" · "+p);
+ if(!prevent)logEvent(L"Подозрительный скрипт · "+why+L" · "+p);
  if(window)PostMessageW(window,Suspect,0,0);
  }
  if(!why.empty()){
